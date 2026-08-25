@@ -1,0 +1,609 @@
+{
+  "stores": [
+    {
+      "id": "london-tech-retail",
+      "name": "London Tech Retailer",
+      "adapter": "manual",
+      "enabled": true,
+      "branches": [
+        {
+          "id": "central-london",
+          "name": "Central London Tech Store",
+          "phoneNumber": "442079460000",
+          "street": "235 Regent Street",
+          "city": "London",
+          "state": "Greater London",
+          "country": "United Kingdom",
+          "postcode": "W1D 1BS",
+          "lat": 51.5122,
+          "lng": -0.1319,
+          "pickupMinutes": 25
+        }
+      ]
+    },
+    {
+      "id": "london-beauty-retail",
+      "name": "London Beauty Retailer",
+      "adapter": "manual",
+      "enabled": true,
+      "branches": [
+        {
+          "id": "oxford-street",
+          "name": "Oxford Street Beauty Store",
+          "phoneNumber": "442071234567",
+          "street": "300 Oxford Street",
+          "city": "London",
+          "state": "Greater London",
+          "country": "United Kingdom",
+          "postcode": "W1C 2JS",
+          "lat": 51.5145,
+          "lng": -0.1467,
+          "pickupMinutes": 20
+        }
+      ]
+    },
+    {
+      "id": "london-everyday-retail",
+      "name": "London Everyday Retailer",
+      "adapter": "manual",
+      "enabled": true,
+      "branches": [
+        {
+          "id": "canary-wharf",
+          "name": "Canary Wharf Everyday Store",
+          "phoneNumber": "442071234568",
+          "street": "Canada Square",
+          "city": "London",
+          "state": "Greater London",
+          "country": "United Kingdom",
+          "postcode": "E14 5AB",
+          "lat": 51.5054,
+          "lng": -0.0235,
+          "pickupMinutes": 20
+        }
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "airpods-pro-2",
+      "slug": "airpods-pro-2",
+      "name": "Apple AirPods Pro 2",
+      "category": "Tech",
+      "summary": "Noise-cancelling wireless earbuds ready for same-day delivery.",
+      "description": "A compact tech essential for calls, travel, work, and impulse gifts. We confirm availability before checkout and arrange a Send247 courier once the order is accepted.",
+      "image": "https://www.jbhifi.co.nz/cdn/shop/files/429986-Product-0-I-638917023916075769.jpg?v=1762471266",
+      "active": true,
+      "defaultPricePence": 22900,
+      "deliveryFeePence": 700,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-tech-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "airpods-pro-2",
+          "productUrl": "https://www.jbhifi.co.nz/products/apple-airpods-pro-2",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 22900,
+          "imageUrl": "https://www.jbhifi.co.nz/cdn/shop/files/429986-Product-0-I-638917023916075769.jpg?v=1762471266"
+        }
+      ]
+    },
+    {
+      "id": "dyson-airwrap",
+      "slug": "dyson-airwrap",
+      "name": "Dyson Airwrap",
+      "category": "Beauty",
+      "summary": "Premium hair styling kit delivered across London in 2 hours.",
+      "description": "For last-minute gifting, appointments, and high-value personal care purchases. Availability and price are checked privately before the customer pays.",
+      "image": "https://www.euronics.it/dw/image/v2/BFPN_PRD/on/demandware.static/-/Sites-catalog_euronics_master/default/dw06638161/hi-res/232009582.jpg?q=90&strip=false&sw=1000",
+      "active": true,
+      "defaultPricePence": 47900,
+      "deliveryFeePence": 900,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-beauty-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-beauty-retail",
+          "branchIds": ["oxford-street"],
+          "retailerProductId": "dyson-airwrap",
+          "productUrl": "https://www.euronics.it/elettrodomestici/bellezza--salute--benessere/modellatori-e-arricciacapelli/dyson---styler-airwrap-origin-nickel-rame/232009582.html",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 47900,
+          "imageUrl": "https://www.euronics.it/dw/image/v2/BFPN_PRD/on/demandware.static/-/Sites-catalog_euronics_master/default/dw06638161/hi-res/232009582.jpg?q=90&strip=false&sw=1000"
+        }
+      ]
+    },
+    {
+      "id": "lego-bouquet",
+      "slug": "lego-bouquet",
+      "name": "LEGO Flower Bouquet",
+      "category": "Gifts",
+      "summary": "A polished same-day gift without the scramble.",
+      "description": "A thoughtful impulse gift for birthdays, apologies, thank-yous, and office surprises. The shopper sees stock status and the 2-hour delivery promise.",
+      "image": "https://shop.legolanddiscoverycentre.com.au/cdn/shop/files/10342_BOTANICALS_1HY25_EcommerceMobile_NOTEXT_3000x3000_4.jpg?v=1734338163&width=900",
+      "active": true,
+      "defaultPricePence": 5499,
+      "deliveryFeePence": 600,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-gift-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "lego-bouquet",
+          "productUrl": "https://shop.legolanddiscoverycentre.com.au/products/10342-pretty-pink-flower-bouquet",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 5499,
+          "imageUrl": "https://shop.legolanddiscoverycentre.com.au/cdn/shop/files/10342_BOTANICALS_1HY25_EcommerceMobile_NOTEXT_3000x3000_4.jpg?v=1734338163&width=900"
+        }
+      ]
+    },
+    {
+      "id": "last-minute-charger",
+      "slug": "last-minute-charger",
+      "name": "USB-C Fast Charger",
+      "category": "Essentials",
+      "summary": "A reliable charger delivered fast when the day goes sideways.",
+      "description": "Useful for hotels, meetings, offices, students, and travellers. We keep the shopping flow simple: in stock, price, delivered in 2 hours.",
+      "image": "https://eshop.macsales.com/images/_gallery_/bin/APLA1720-pimid55923-xl.jpg",
+      "active": true,
+      "defaultPricePence": 2999,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-electronics-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "usb-c-fast-charger",
+          "productUrl": "https://eshop.macsales.com/item/Apple/MUVT3AM/A/",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2999,
+          "imageUrl": "https://eshop.macsales.com/images/_gallery_/bin/APLA1720-pimid55923-xl.jpg"
+        }
+      ]
+    },
+    {
+      "id": "anker-power-bank",
+      "slug": "anker-power-bank",
+      "name": "Anker Power Bank",
+      "category": "Tech",
+      "summary": "Portable backup power for meetings, travel, and long days out.",
+      "description": "A reliable high-capacity power bank for customers who need charge on demand. Availability and live price are confirmed before payment.",
+      "image": "https://linkphonescenter.com/images/uploads/2021/09/images-2-2.jpeg",
+      "active": true,
+      "defaultPricePence": 4599,
+      "deliveryFeePence": 600,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-electronics-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "anker-power-bank",
+          "productUrl": "https://linkphonescenter.com/product/anker-power-core-10000-mah-portable-charger",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 4599,
+          "imageUrl": "https://linkphonescenter.com/images/uploads/2021/09/images-2-2.jpeg"
+        }
+      ]
+    },
+    {
+      "id": "apple-pencil-usb-c",
+      "slug": "apple-pencil-usb-c",
+      "name": "Apple Pencil USB-C",
+      "category": "Tech",
+      "summary": "A quick replacement stylus for creatives, students, and teams.",
+      "description": "Useful when a lost or forgotten stylus would interrupt work. We confirm store availability and arrange 2-hour London delivery.",
+      "image": "https://i.ebayimg.com/images/g/b0kAAeSwQvdpZMCB/s-l960.jpg",
+      "active": true,
+      "defaultPricePence": 7900,
+      "deliveryFeePence": 700,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-electronics-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "apple-pencil-usb-c",
+          "productUrl": "https://www.ebay.co.uk/itm/157608592669",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 7900,
+          "imageUrl": "https://i.ebayimg.com/images/g/b0kAAeSwQvdpZMCB/s-l960.jpg"
+        }
+      ]
+    },
+    {
+      "id": "bluetooth-keyboard",
+      "slug": "bluetooth-keyboard",
+      "name": "Bluetooth Keyboard",
+      "category": "Office",
+      "summary": "Compact wireless keyboard delivered when work cannot pause.",
+      "description": "A useful office essential for hybrid workers, pop-up teams, and urgent workstation setups. Price and stock are verified before checkout.",
+      "image": "https://new-metatech.com/pic/big/50_0.jpg",
+      "active": true,
+      "defaultPricePence": 4999,
+      "deliveryFeePence": 600,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-office-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "bluetooth-keyboard",
+          "productUrl": "https://new-metatech.com/e_products/?big_id=6",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 4999,
+          "imageUrl": "https://new-metatech.com/pic/big/50_0.jpg"
+        }
+      ]
+    },
+    {
+      "id": "wireless-mouse",
+      "slug": "wireless-mouse",
+      "name": "Wireless Mouse",
+      "category": "Office",
+      "summary": "A dependable mouse for office emergencies and quick setups.",
+      "description": "Designed for customers who need a replacement accessory immediately. Availability and current pricing are confirmed before payment.",
+      "image": "https://epomaker.au/cdn/shop/files/EpomakerClickLite_7.png?v=1753424699&width=720",
+      "active": true,
+      "defaultPricePence": 3499,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-office-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "wireless-mouse",
+          "productUrl": "https://epomaker.au/",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 3499,
+          "imageUrl": "https://epomaker.au/cdn/shop/files/EpomakerClickLite_7.png?v=1753424699&width=720"
+        }
+      ]
+    },
+    {
+      "id": "notebook-pen-set",
+      "slug": "notebook-pen-set",
+      "name": "Notebook and Pen Set",
+      "category": "Office",
+      "summary": "Smart stationery for meetings, gifting, and same-day prep.",
+      "description": "A polished notebook and pen bundle for boardrooms, interviews, and client visits. We show simple stock status and deliver fast.",
+      "image": "https://xco.s3.eu-west-1.amazonaws.com/product_images/February2024/usG3bFEyBBqwMSfCjssa.jpg",
+      "active": true,
+      "defaultPricePence": 2499,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-office-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "notebook-pen-set",
+          "productUrl": "https://xco.co.za/product/65210/olson-notebook-pen-set/171",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2499,
+          "imageUrl": "https://xco.s3.eu-west-1.amazonaws.com/product_images/February2024/usG3bFEyBBqwMSfCjssa.jpg"
+        }
+      ]
+    },
+    {
+      "id": "ceramic-scented-candle",
+      "slug": "ceramic-scented-candle",
+      "name": "Ceramic Scented Candle",
+      "category": "Gifts",
+      "summary": "A refined same-day gift for homes, hosts, and thank-yous.",
+      "description": "A simple premium gift that works for last-minute occasions. Current store price is confirmed before the customer pays.",
+      "image": "https://londonperfumefactory.co.uk/wp-content/uploads/2025/03/Hand-Poured-Aroma-Candle-inspired-by-La-Vie-Est-Belle-No-145-Underlonel-Life-LPF-London-Perfume-Factory-1.webp",
+      "active": true,
+      "defaultPricePence": 3299,
+      "deliveryFeePence": 600,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-gift-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "ceramic-scented-candle",
+          "productUrl": "https://londonperfumefactory.co.uk/shop/home-and-car/hand-poured-aroma-candles/hand-poured-aroma-candle-inspired-by-la-vie-est-belle-no-145-underlonel-life/",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 3299,
+          "imageUrl": "https://londonperfumefactory.co.uk/wp-content/uploads/2025/03/Hand-Poured-Aroma-Candle-inspired-by-La-Vie-Est-Belle-No-145-Underlonel-Life-LPF-London-Perfume-Factory-1.webp"
+        }
+      ]
+    },
+    {
+      "id": "premium-chocolate-box",
+      "slug": "premium-chocolate-box",
+      "name": "Premium Chocolate Box",
+      "category": "Gifts",
+      "summary": "A classic impulse gift delivered across London in 2 hours.",
+      "description": "Ideal for apologies, congratulations, dates, and office surprises. Stock and pricing are checked from the selected store before checkout.",
+      "image": "https://static.wixstatic.com/media/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png/v1/fill/w_980,h_930,al_c,q_90,usm_0.66_1.00_0.01,enc_avif,quality_auto/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png",
+      "active": true,
+      "defaultPricePence": 2799,
+      "deliveryFeePence": 600,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-gift-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "premium-chocolate-box",
+          "productUrl": "https://www.caramel.cl/comprar",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2799,
+          "imageUrl": "https://static.wixstatic.com/media/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png/v1/fill/w_980,h_930,al_c,q_90,usm_0.66_1.00_0.01,enc_avif,quality_auto/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png"
+        }
+      ]
+    },
+    {
+      "id": "skincare-travel-kit",
+      "slug": "skincare-travel-kit",
+      "name": "Skincare Travel Kit",
+      "category": "Beauty",
+      "summary": "Compact skincare essentials for flights, hotels, and weekends.",
+      "description": "A convenient beauty kit for customers who need travel-size products quickly. We confirm price and availability before checkout.",
+      "image": "https://img.91app.com/webapi/imagesV3/Original/SalePage/11458677/0/639045920192170000?v=1",
+      "active": true,
+      "defaultPricePence": 3899,
+      "deliveryFeePence": 600,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-beauty-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-beauty-retail",
+          "branchIds": ["oxford-street"],
+          "retailerProductId": "skincare-travel-kit",
+          "productUrl": "https://www.jsstore.com.tw/SalePage/Index/11458677",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 3899,
+          "imageUrl": "https://img.91app.com/webapi/imagesV3/Original/SalePage/11458677/0/639045920192170000?v=1"
+        }
+      ]
+    },
+    {
+      "id": "luxury-hand-cream",
+      "slug": "luxury-hand-cream",
+      "name": "Luxury Hand Cream",
+      "category": "Beauty",
+      "summary": "A compact personal-care item that doubles as a quick gift.",
+      "description": "A premium hand cream suitable for personal use or last-minute gifting. Live price and stock are verified before the shopper pays.",
+      "image": "https://www.diptyqueparis.com/media/catalog/product/d/i/diptyque-fleur-de-peau-hand-cream-45-ml-fleurhcream-1.jpg?bg-color=255,255,255&fit=bounds&quality=100&width=900",
+      "active": true,
+      "defaultPricePence": 2199,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-beauty-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-beauty-retail",
+          "branchIds": ["oxford-street"],
+          "retailerProductId": "luxury-hand-cream",
+          "productUrl": "https://www.diptyqueparis.com/en_us/p/fleur-de-peau-hand-cream-45-ml-1.html",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2199,
+          "imageUrl": "https://www.diptyqueparis.com/media/catalog/product/d/i/diptyque-fleur-de-peau-hand-cream-45-ml-fleurhcream-1.jpg?bg-color=255,255,255&fit=bounds&quality=100&width=900"
+        }
+      ]
+    },
+    {
+      "id": "makeup-brush-set",
+      "slug": "makeup-brush-set",
+      "name": "Makeup Brush Set",
+      "category": "Beauty",
+      "summary": "A ready-to-use brush set for appointments and nights out.",
+      "description": "For last-minute beauty prep, travel, and gifts. Availability is confirmed from the store before checkout.",
+      "image": "https://img.joomcdn.net/c924ab09e190d9b4f1e380a69e6920b431976cfe_1024_1024.jpeg",
+      "active": true,
+      "defaultPricePence": 4499,
+      "deliveryFeePence": 600,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-beauty-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-beauty-retail",
+          "branchIds": ["oxford-street"],
+          "retailerProductId": "makeup-brush-set",
+          "productUrl": "https://www.joom.com/pt-br/products/621cfaa5339aec0100dfa1bd",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 4499,
+          "imageUrl": "https://img.joomcdn.net/c924ab09e190d9b4f1e380a69e6920b431976cfe_1024_1024.jpeg"
+        }
+      ]
+    },
+    {
+      "id": "travel-adapter",
+      "slug": "travel-adapter",
+      "name": "Universal Travel Adapter",
+      "category": "Travel",
+      "summary": "A flight-day essential delivered before the customer leaves.",
+      "description": "A useful adapter for hotels, airports, and forgotten packing lists. Current price and store stock are checked before payment.",
+      "image": "https://mapleleaftravel.ca/cdn/shop/products/MLT6310WH_Maple_Leaf_Universal_Travel_Adaptor_with_4_USB_Ports_White_07.png?v=1678208820",
+      "active": true,
+      "defaultPricePence": 2499,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-travel-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-tech-retail",
+          "branchIds": ["central-london"],
+          "retailerProductId": "travel-adapter",
+          "productUrl": "https://mapleleaftravel.ca/products/universal-travel-adaptor-with-4-usb-ports",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2499,
+          "imageUrl": "https://mapleleaftravel.ca/cdn/shop/products/MLT6310WH_Maple_Leaf_Universal_Travel_Adaptor_with_4_USB_Ports_White_07.png?v=1678208820"
+        }
+      ]
+    },
+    {
+      "id": "carry-on-toiletry-bag",
+      "slug": "carry-on-toiletry-bag",
+      "name": "Carry-on Toiletry Bag",
+      "category": "Travel",
+      "summary": "A neat travel pouch for airport-ready essentials.",
+      "description": "A practical add-on for trips, gym bags, and emergency packing. We verify availability before checkout.",
+      "image": "https://www.feestartikelen-winkel.nl/img/large/toilettas-make-up-tas-met-handvat-beige-21-x-14-x-10-cm-kind-volwassenen-reis/10152/172-1.jpg",
+      "active": true,
+      "defaultPricePence": 1999,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-travel-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "carry-on-toiletry-bag",
+          "productUrl": "https://www.feestartikelen-winkel.nl/product/10152172/feestartikelen-toilettas-make-up-tas-met-handvat-beige-21-x-14-x-10-cm-kind-volwassenen-reis.html",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 1999,
+          "imageUrl": "https://www.feestartikelen-winkel.nl/img/large/toilettas-make-up-tas-met-handvat-beige-21-x-14-x-10-cm-kind-volwassenen-reis/10152/172-1.jpg"
+        }
+      ]
+    },
+    {
+      "id": "compact-umbrella",
+      "slug": "compact-umbrella",
+      "name": "Compact Umbrella",
+      "category": "Essentials",
+      "summary": "A London weather rescue item delivered when clouds gather.",
+      "description": "A small, practical item for commuters, hotels, and office reception desks. Live stock status is confirmed before payment.",
+      "image": "https://minamoa-hiroshima.hands.net/item/4549917232082-1.jpg",
+      "active": true,
+      "defaultPricePence": 1899,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-essentials-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "compact-umbrella",
+          "productUrl": "https://minamoa-hiroshima.hands.net/item/assets_c/2025/07/4549917232082-1-667582.html",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 1899,
+          "imageUrl": "https://minamoa-hiroshima.hands.net/item/4549917232082-1.jpg"
+        }
+      ]
+    },
+    {
+      "id": "stainless-water-bottle",
+      "slug": "stainless-water-bottle",
+      "name": "Stainless Water Bottle",
+      "category": "Essentials",
+      "summary": "A durable everyday bottle for office, gym, and travel.",
+      "description": "A simple daily essential customers often need quickly. Availability and pricing are confirmed before checkout.",
+      "image": "https://cpimg.tistatic.com/08157561/b/4/Berg-1-Ltr-Stainless-Steel-Bottle.jpg",
+      "active": true,
+      "defaultPricePence": 2499,
+      "deliveryFeePence": 500,
+      "packageSize": "s",
+      "packageCategoryId": "replace-with-essentials-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "stainless-water-bottle",
+          "productUrl": "https://exodkkfuo.blob.core.windows.net/metal-bottles-hs-code.html",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 2499,
+          "imageUrl": "https://cpimg.tistatic.com/08157561/b/4/Berg-1-Ltr-Stainless-Steel-Bottle.jpg"
+        }
+      ]
+    },
+    {
+      "id": "yoga-mat",
+      "slug": "yoga-mat",
+      "name": "Yoga Mat",
+      "category": "Wellness",
+      "summary": "A wellness essential for classes, home workouts, and hotels.",
+      "description": "For customers who need a mat today, not next week. We confirm the current store price and stock before payment.",
+      "image": "https://i5.walmartimages.com/asr/7a513c88-5fce-4440-a4ac-66df725c84b2.52243922bfe7422c1c857d197b753d32.jpeg?odnBg=FFFFFF&odnHeight=768&odnWidth=768",
+      "active": true,
+      "defaultPricePence": 3499,
+      "deliveryFeePence": 700,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-wellness-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "yoga-mat",
+          "productUrl": "https://www.walmart.com/ip/16184651402",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 3499,
+          "imageUrl": "https://i5.walmartimages.com/asr/7a513c88-5fce-4440-a4ac-66df725c84b2.52243922bfe7422c1c857d197b753d32.jpeg?odnBg=FFFFFF&odnHeight=768&odnWidth=768"
+        }
+      ]
+    },
+    {
+      "id": "essential-oil-diffuser",
+      "slug": "essential-oil-diffuser",
+      "name": "Essential Oil Diffuser",
+      "category": "Home",
+      "summary": "A compact home upgrade for gifting and quiet evenings.",
+      "description": "A tasteful lifestyle item for customers who want a small home refresh quickly. Price and availability are verified before checkout.",
+      "image": "https://fourtruffles.com/cdn/shop/files/Four-Truffles-Ultrasonic-diffuser-1_grande.jpg?v=1706136275",
+      "active": true,
+      "defaultPricePence": 3999,
+      "deliveryFeePence": 600,
+      "packageSize": "m",
+      "packageCategoryId": "replace-with-home-package-category-id",
+      "sources": [
+        {
+          "storeId": "london-everyday-retail",
+          "branchIds": ["canary-wharf"],
+          "retailerProductId": "essential-oil-diffuser",
+          "productUrl": "https://fourtruffles.com/products/home-wellness-ultrasonic-diffuser",
+          "priority": 1,
+          "enabled": true,
+          "manualInStock": true,
+          "manualPricePence": 3999,
+          "imageUrl": "https://fourtruffles.com/cdn/shop/files/Four-Truffles-Ultrasonic-diffuser-1_grande.jpg?v=1706136275"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-label="Ceramic Scented Candle">
+  <rect width="1200" height="1200" fill="#fff7de"/>
+  <circle cx="600" cy="560" r="390" fill="#ffffff" opacity="0.72"/>
+  <circle cx="930" cy="230" r="120" fill="#a16207" opacity="0.08"/>
+  <circle cx="250" cy="850" r="170" fill="#a16207" opacity="0.07"/>
+  <g stroke="#a16207" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M600 272c-52 58-76 98-76 134 0 44 34 78 76 78s76-34 76-78c0-36-24-76-76-134Z"/><path d="M420 550h360l-42 276H462l-42-276Z"/><path d="M462 550c46 50 230 50 276 0"/></g>
+  <text x="600" y="112" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="6" fill="#a16207">GIFTS</text>
+  <text x="600" y="935" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">Ceramic Scented</text><text x="600" y="979" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">Candle</text>
+</svg>

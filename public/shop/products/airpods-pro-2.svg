@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-label="Apple AirPods Pro 2">
+  <rect width="1200" height="1200" fill="#dff7f0"/>
+  <circle cx="600" cy="560" r="390" fill="#ffffff" opacity="0.72"/>
+  <circle cx="930" cy="230" r="120" fill="#00684a" opacity="0.08"/>
+  <circle cx="250" cy="850" r="170" fill="#00684a" opacity="0.07"/>
+  <g stroke="#00684a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M406 360c-42 0-76 34-76 76v104c0 26 21 47 47 47s47-21 47-47V426"/><path d="M794 360c42 0 76 34 76 76v104c0 26-21 47-47 47s-47-21-47-47V426"/><rect x="410" y="650" width="380" height="156" rx="56"/><circle cx="520" cy="728" r="28"/><circle cx="680" cy="728" r="28"/></g>
+  <text x="600" y="112" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="6" fill="#00684a">TECH</text>
+  <text x="600" y="935" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">Apple AirPods Pro</text><text x="600" y="979" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">2</text>
+</svg>

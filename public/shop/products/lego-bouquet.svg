@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-label="LEGO Flower Bouquet">
+  <rect width="1200" height="1200" fill="#fff7de"/>
+  <circle cx="600" cy="560" r="390" fill="#ffffff" opacity="0.72"/>
+  <circle cx="930" cy="230" r="120" fill="#a16207" opacity="0.08"/>
+  <circle cx="250" cy="850" r="170" fill="#a16207" opacity="0.07"/>
+  <g stroke="#a16207" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M600 760V510"/><path d="M600 560c-90-96-184-96-244 0 74 38 153 38 244 0Z"/><path d="M600 560c90-96 184-96 244 0-74 38-153 38-244 0Z"/><circle cx="600" cy="420" r="74"/><circle cx="520" cy="438" r="56"/><circle cx="680" cy="438" r="56"/><path d="M492 812h216"/></g>
+  <text x="600" y="112" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="6" fill="#a16207">GIFTS</text>
+  <text x="600" y="935" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">LEGO Flower</text><text x="600" y="979" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">Bouquet</text>
+</svg>
