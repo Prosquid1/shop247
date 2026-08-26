@@ -45,5 +45,6 @@ export function sanitizeProduct(product: Product, imageOverride?: string) {
     summary: product.summary,
     description: product.description,
     image: imageOverride || getProductImage(product),
+    defaultPricePence: product.defaultPricePence,
   };
 }

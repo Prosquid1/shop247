@@ -27,8 +27,8 @@ export async function calculateDeliveryFee(
   });
 
   const botApiUrl = process.env.SEND247_BOT_API_URL;
-  const publicApiKey = process.env.SEND247_PUBLIC_API_KEY;
-  if (!botApiUrl || !publicApiKey) {
+  // const publicApiKey = process.env.SEND247_PUBLIC_API_KEY;
+  if (!botApiUrl) {
     return Array.from(groups.values()).reduce(
       (sum, group) =>
         sum + Math.max(...group.map(({ result }) => result.availability.deliveryFeePence)),
@@ -42,7 +42,9 @@ export async function calculateDeliveryFee(
       const source = group[0].result.privateSource;
       if (!source) throw new Error("A retailer source is required for pricing.");
       const store = getStoreById(source.storeId);
-      const branch = store?.branches.find((item) => item.id === source.branchId);
+      const branch =
+        store?.branches.find((item) => item.id === source.branchId) ||
+        source.branch;
       const product = getProductBySlug(group[0].slug);
       if (!branch || !product) throw new Error("Retailer pickup details are invalid.");
 
@@ -52,7 +54,7 @@ export async function calculateDeliveryFee(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-clickdrop-api-key": publicApiKey,
+            // "x-clickdrop-api-key": publicApiKey,
           },
           body: JSON.stringify({
             sender: {
@@ -77,6 +79,7 @@ export async function calculateDeliveryFee(
         },
       );
       const data = (await response.json().catch(() => null)) as PricingResponse | null;
+      console.log({data})
       const quote = data?.data?.find((item) => item.type === "SAME_DAY") || data?.data?.[0];
       if (!response.ok || !quote || !Number.isInteger(quote.price)) {
         throw new Error("Send247 delivery pricing is unavailable.");

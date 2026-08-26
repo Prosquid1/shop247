@@ -54,11 +54,11 @@ export const productSchema = z.object({
   deliveryFeePence: z.number().int().nonnegative(),
   packageSize: z.enum(["s", "m", "l", "xl"]),
   packageCategoryId: z.string().min(1),
-  sources: z.array(productSourceSchema).min(1),
+  sources: z.array(productSourceSchema).default([]),
 });
 
 export const catalogSchema = z.object({
-  stores: z.array(storeSchema),
+  stores: z.array(storeSchema).default([]),
   products: z.array(productSchema),
 });
 

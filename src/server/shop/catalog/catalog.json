@@ -1,69 +1,4 @@
 {
-  "stores": [
-    {
-      "id": "london-tech-retail",
-      "name": "London Tech Retailer",
-      "adapter": "manual",
-      "enabled": true,
-      "branches": [
-        {
-          "id": "central-london",
-          "name": "Central London Tech Store",
-          "phoneNumber": "442079460000",
-          "street": "235 Regent Street",
-          "city": "London",
-          "state": "Greater London",
-          "country": "United Kingdom",
-          "postcode": "W1D 1BS",
-          "lat": 51.5122,
-          "lng": -0.1319,
-          "pickupMinutes": 25
-        }
-      ]
-    },
-    {
-      "id": "london-beauty-retail",
-      "name": "London Beauty Retailer",
-      "adapter": "manual",
-      "enabled": true,
-      "branches": [
-        {
-          "id": "oxford-street",
-          "name": "Oxford Street Beauty Store",
-          "phoneNumber": "442071234567",
-          "street": "300 Oxford Street",
-          "city": "London",
-          "state": "Greater London",
-          "country": "United Kingdom",
-          "postcode": "W1C 2JS",
-          "lat": 51.5145,
-          "lng": -0.1467,
-          "pickupMinutes": 20
-        }
-      ]
-    },
-    {
-      "id": "london-everyday-retail",
-      "name": "London Everyday Retailer",
-      "adapter": "manual",
-      "enabled": true,
-      "branches": [
-        {
-          "id": "canary-wharf",
-          "name": "Canary Wharf Everyday Store",
-          "phoneNumber": "442071234568",
-          "street": "Canada Square",
-          "city": "London",
-          "state": "Greater London",
-          "country": "United Kingdom",
-          "postcode": "E14 5AB",
-          "lat": 51.5054,
-          "lng": -0.0235,
-          "pickupMinutes": 20
-        }
-      ]
-    }
-  ],
   "products": [
     {
       "id": "airpods-pro-2",
@@ -77,20 +12,7 @@
       "defaultPricePence": 22900,
       "deliveryFeePence": 700,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-tech-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "airpods-pro-2",
-          "productUrl": "https://www.jbhifi.co.nz/products/apple-airpods-pro-2",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 22900,
-          "imageUrl": "https://www.jbhifi.co.nz/cdn/shop/files/429986-Product-0-I-638917023916075769.jpg?v=1762471266"
-        }
-      ]
+      "packageCategoryId": "replace-with-tech-package-category-id"
     },
     {
       "id": "dyson-airwrap",
@@ -104,20 +26,7 @@
       "defaultPricePence": 47900,
       "deliveryFeePence": 900,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-beauty-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-beauty-retail",
-          "branchIds": ["oxford-street"],
-          "retailerProductId": "dyson-airwrap",
-          "productUrl": "https://www.euronics.it/elettrodomestici/bellezza--salute--benessere/modellatori-e-arricciacapelli/dyson---styler-airwrap-origin-nickel-rame/232009582.html",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 47900,
-          "imageUrl": "https://www.euronics.it/dw/image/v2/BFPN_PRD/on/demandware.static/-/Sites-catalog_euronics_master/default/dw06638161/hi-res/232009582.jpg?q=90&strip=false&sw=1000"
-        }
-      ]
+      "packageCategoryId": "replace-with-beauty-package-category-id"
     },
     {
       "id": "lego-bouquet",
@@ -131,20 +40,7 @@
       "defaultPricePence": 5499,
       "deliveryFeePence": 600,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-gift-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "lego-bouquet",
-          "productUrl": "https://shop.legolanddiscoverycentre.com.au/products/10342-pretty-pink-flower-bouquet",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 5499,
-          "imageUrl": "https://shop.legolanddiscoverycentre.com.au/cdn/shop/files/10342_BOTANICALS_1HY25_EcommerceMobile_NOTEXT_3000x3000_4.jpg?v=1734338163&width=900"
-        }
-      ]
+      "packageCategoryId": "replace-with-gift-package-category-id"
     },
     {
       "id": "last-minute-charger",
@@ -158,20 +54,7 @@
       "defaultPricePence": 2999,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-electronics-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "usb-c-fast-charger",
-          "productUrl": "https://eshop.macsales.com/item/Apple/MUVT3AM/A/",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2999,
-          "imageUrl": "https://eshop.macsales.com/images/_gallery_/bin/APLA1720-pimid55923-xl.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-electronics-package-category-id"
     },
     {
       "id": "anker-power-bank",
@@ -185,20 +68,7 @@
       "defaultPricePence": 4599,
       "deliveryFeePence": 600,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-electronics-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "anker-power-bank",
-          "productUrl": "https://linkphonescenter.com/product/anker-power-core-10000-mah-portable-charger",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 4599,
-          "imageUrl": "https://linkphonescenter.com/images/uploads/2021/09/images-2-2.jpeg"
-        }
-      ]
+      "packageCategoryId": "replace-with-electronics-package-category-id"
     },
     {
       "id": "apple-pencil-usb-c",
@@ -212,20 +82,7 @@
       "defaultPricePence": 7900,
       "deliveryFeePence": 700,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-electronics-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "apple-pencil-usb-c",
-          "productUrl": "https://www.ebay.co.uk/itm/157608592669",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 7900,
-          "imageUrl": "https://i.ebayimg.com/images/g/b0kAAeSwQvdpZMCB/s-l960.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-electronics-package-category-id"
     },
     {
       "id": "bluetooth-keyboard",
@@ -239,20 +96,7 @@
       "defaultPricePence": 4999,
       "deliveryFeePence": 600,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-office-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "bluetooth-keyboard",
-          "productUrl": "https://new-metatech.com/e_products/?big_id=6",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 4999,
-          "imageUrl": "https://new-metatech.com/pic/big/50_0.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-office-package-category-id"
     },
     {
       "id": "wireless-mouse",
@@ -266,20 +110,7 @@
       "defaultPricePence": 3499,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-office-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "wireless-mouse",
-          "productUrl": "https://epomaker.au/",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 3499,
-          "imageUrl": "https://epomaker.au/cdn/shop/files/EpomakerClickLite_7.png?v=1753424699&width=720"
-        }
-      ]
+      "packageCategoryId": "replace-with-office-package-category-id"
     },
     {
       "id": "notebook-pen-set",
@@ -293,20 +124,7 @@
       "defaultPricePence": 2499,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-office-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "notebook-pen-set",
-          "productUrl": "https://xco.co.za/product/65210/olson-notebook-pen-set/171",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2499,
-          "imageUrl": "https://xco.s3.eu-west-1.amazonaws.com/product_images/February2024/usG3bFEyBBqwMSfCjssa.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-office-package-category-id"
     },
     {
       "id": "ceramic-scented-candle",
@@ -320,20 +138,7 @@
       "defaultPricePence": 3299,
       "deliveryFeePence": 600,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-gift-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "ceramic-scented-candle",
-          "productUrl": "https://londonperfumefactory.co.uk/shop/home-and-car/hand-poured-aroma-candles/hand-poured-aroma-candle-inspired-by-la-vie-est-belle-no-145-underlonel-life/",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 3299,
-          "imageUrl": "https://londonperfumefactory.co.uk/wp-content/uploads/2025/03/Hand-Poured-Aroma-Candle-inspired-by-La-Vie-Est-Belle-No-145-Underlonel-Life-LPF-London-Perfume-Factory-1.webp"
-        }
-      ]
+      "packageCategoryId": "replace-with-gift-package-category-id"
     },
     {
       "id": "premium-chocolate-box",
@@ -347,20 +152,7 @@
       "defaultPricePence": 2799,
       "deliveryFeePence": 600,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-gift-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "premium-chocolate-box",
-          "productUrl": "https://www.caramel.cl/comprar",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2799,
-          "imageUrl": "https://static.wixstatic.com/media/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png/v1/fill/w_980,h_930,al_c,q_90,usm_0.66_1.00_0.01,enc_avif,quality_auto/b0beb0_7295d41a36d840b2b4be41dc80fac6fc~mv2.png"
-        }
-      ]
+      "packageCategoryId": "replace-with-gift-package-category-id"
     },
     {
       "id": "skincare-travel-kit",
@@ -374,20 +166,7 @@
       "defaultPricePence": 3899,
       "deliveryFeePence": 600,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-beauty-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-beauty-retail",
-          "branchIds": ["oxford-street"],
-          "retailerProductId": "skincare-travel-kit",
-          "productUrl": "https://www.jsstore.com.tw/SalePage/Index/11458677",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 3899,
-          "imageUrl": "https://img.91app.com/webapi/imagesV3/Original/SalePage/11458677/0/639045920192170000?v=1"
-        }
-      ]
+      "packageCategoryId": "replace-with-beauty-package-category-id"
     },
     {
       "id": "luxury-hand-cream",
@@ -401,20 +180,7 @@
       "defaultPricePence": 2199,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-beauty-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-beauty-retail",
-          "branchIds": ["oxford-street"],
-          "retailerProductId": "luxury-hand-cream",
-          "productUrl": "https://www.diptyqueparis.com/en_us/p/fleur-de-peau-hand-cream-45-ml-1.html",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2199,
-          "imageUrl": "https://www.diptyqueparis.com/media/catalog/product/d/i/diptyque-fleur-de-peau-hand-cream-45-ml-fleurhcream-1.jpg?bg-color=255,255,255&fit=bounds&quality=100&width=900"
-        }
-      ]
+      "packageCategoryId": "replace-with-beauty-package-category-id"
     },
     {
       "id": "makeup-brush-set",
@@ -428,20 +194,7 @@
       "defaultPricePence": 4499,
       "deliveryFeePence": 600,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-beauty-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-beauty-retail",
-          "branchIds": ["oxford-street"],
-          "retailerProductId": "makeup-brush-set",
-          "productUrl": "https://www.joom.com/pt-br/products/621cfaa5339aec0100dfa1bd",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 4499,
-          "imageUrl": "https://img.joomcdn.net/c924ab09e190d9b4f1e380a69e6920b431976cfe_1024_1024.jpeg"
-        }
-      ]
+      "packageCategoryId": "replace-with-beauty-package-category-id"
     },
     {
       "id": "travel-adapter",
@@ -455,20 +208,7 @@
       "defaultPricePence": 2499,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-travel-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-tech-retail",
-          "branchIds": ["central-london"],
-          "retailerProductId": "travel-adapter",
-          "productUrl": "https://mapleleaftravel.ca/products/universal-travel-adaptor-with-4-usb-ports",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2499,
-          "imageUrl": "https://mapleleaftravel.ca/cdn/shop/products/MLT6310WH_Maple_Leaf_Universal_Travel_Adaptor_with_4_USB_Ports_White_07.png?v=1678208820"
-        }
-      ]
+      "packageCategoryId": "replace-with-travel-package-category-id"
     },
     {
       "id": "carry-on-toiletry-bag",
@@ -482,20 +222,7 @@
       "defaultPricePence": 1999,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-travel-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "carry-on-toiletry-bag",
-          "productUrl": "https://www.feestartikelen-winkel.nl/product/10152172/feestartikelen-toilettas-make-up-tas-met-handvat-beige-21-x-14-x-10-cm-kind-volwassenen-reis.html",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 1999,
-          "imageUrl": "https://www.feestartikelen-winkel.nl/img/large/toilettas-make-up-tas-met-handvat-beige-21-x-14-x-10-cm-kind-volwassenen-reis/10152/172-1.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-travel-package-category-id"
     },
     {
       "id": "compact-umbrella",
@@ -509,20 +236,7 @@
       "defaultPricePence": 1899,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-essentials-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "compact-umbrella",
-          "productUrl": "https://minamoa-hiroshima.hands.net/item/assets_c/2025/07/4549917232082-1-667582.html",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 1899,
-          "imageUrl": "https://minamoa-hiroshima.hands.net/item/4549917232082-1.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-essentials-package-category-id"
     },
     {
       "id": "stainless-water-bottle",
@@ -536,20 +250,7 @@
       "defaultPricePence": 2499,
       "deliveryFeePence": 500,
       "packageSize": "s",
-      "packageCategoryId": "replace-with-essentials-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "stainless-water-bottle",
-          "productUrl": "https://exodkkfuo.blob.core.windows.net/metal-bottles-hs-code.html",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 2499,
-          "imageUrl": "https://cpimg.tistatic.com/08157561/b/4/Berg-1-Ltr-Stainless-Steel-Bottle.jpg"
-        }
-      ]
+      "packageCategoryId": "replace-with-essentials-package-category-id"
     },
     {
       "id": "yoga-mat",
@@ -563,20 +264,7 @@
       "defaultPricePence": 3499,
       "deliveryFeePence": 700,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-wellness-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "yoga-mat",
-          "productUrl": "https://www.walmart.com/ip/16184651402",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 3499,
-          "imageUrl": "https://i5.walmartimages.com/asr/7a513c88-5fce-4440-a4ac-66df725c84b2.52243922bfe7422c1c857d197b753d32.jpeg?odnBg=FFFFFF&odnHeight=768&odnWidth=768"
-        }
-      ]
+      "packageCategoryId": "replace-with-wellness-package-category-id"
     },
     {
       "id": "essential-oil-diffuser",
@@ -590,20 +278,7 @@
       "defaultPricePence": 3999,
       "deliveryFeePence": 600,
       "packageSize": "m",
-      "packageCategoryId": "replace-with-home-package-category-id",
-      "sources": [
-        {
-          "storeId": "london-everyday-retail",
-          "branchIds": ["canary-wharf"],
-          "retailerProductId": "essential-oil-diffuser",
-          "productUrl": "https://fourtruffles.com/products/home-wellness-ultrasonic-diffuser",
-          "priority": 1,
-          "enabled": true,
-          "manualInStock": true,
-          "manualPricePence": 3999,
-          "imageUrl": "https://fourtruffles.com/cdn/shop/files/Four-Truffles-Ultrasonic-diffuser-1_grande.jpg?v=1706136275"
-        }
-      ]
+      "packageCategoryId": "replace-with-home-package-category-id"
     }
   ]
 }

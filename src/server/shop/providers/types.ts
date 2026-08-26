@@ -1,5 +1,7 @@
 import type { Product, ProductSource, Store } from "../catalog/schema";
 
+export type StoreAdapter = "manual" | "http-json" | "anthropic";
+
 export type AvailabilityResult = {
   productId: string;
   inStock: boolean;
@@ -13,14 +15,31 @@ export type AvailabilityResult = {
     storeId: string;
     branchId: string;
     retailerProductId: string;
+    productUrl?: string;
+    retailerName?: string;
+    evidence?: string;
+    branch?: {
+      name: string;
+      street: string;
+      city: string;
+      state: string;
+      country: string;
+      postcode: string;
+      lat: number;
+      lng: number;
+    };
   };
 };
 
-export type AvailabilityProvider = {
-  checkAvailability(input: {
-    product: Product;
-    source: ProductSource;
-    store: Store;
-    postcode?: string;
-  }): Promise<AvailabilityResult>;
+export type AvailabilityProviderContext = {
+  product: Product;
+  source: ProductSource;
+  store: Store;
+  postcode?: string;
 };
+
+export interface AvailabilityProvider {
+  checkAvailability(
+    context: AvailabilityProviderContext,
+  ): Promise<AvailabilityResult>;
+}

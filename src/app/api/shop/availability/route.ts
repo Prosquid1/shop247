@@ -20,23 +20,52 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid availability request" },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+      {
+        error: "Invalid availability request",
+      },
+      {
+        status: 400,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
-  const result = toPublicAvailability(
-    await checkProductAvailability(parsed.data.slug, parsed.data.postcode),
-  );
+  let result;
+  try {
+    result = toPublicAvailability(
+      await checkProductAvailability(parsed.data.slug, parsed.data.postcode),
+    );
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Product availability is temporarily unavailable.",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   if (!result) {
     return NextResponse.json(
-      { error: "Product not found" },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
+      {
+        error: "Product not found",
+      },
+      {
+        status: 404,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
   return NextResponse.json(result, {
-    headers: { "Cache-Control": "no-store" },
+    headers: {
+      "Cache-Control": "no-store",
+    },
   });
 }

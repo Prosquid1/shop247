@@ -5,10 +5,10 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ProductDetail from "@/components/ProductDetail";
 import {
-  checkProductAvailability,
-  toPublicAvailability,
-} from "@/server/shop/availability";
-import { getProductBySlug, getProductImage } from "@/server/shop/catalog";
+  getProductBySlug,
+  getProductImage,
+  sanitizeProduct,
+} from "@/server/shop/catalog";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -48,25 +48,25 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const result = toPublicAvailability(await checkProductAvailability(slug));
+  const product = getProductBySlug(slug);
 
-  if (!result) {
+  if (!product) {
     notFound();
   }
+
+  const publicProduct = sanitizeProduct(product);
 
   const structuredData = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: result.product.name,
-    image: result.product.image,
-    description: result.product.description,
+    name: publicProduct.name,
+    image: publicProduct.image,
+    description: publicProduct.description,
     offers: {
       "@type": "Offer",
       priceCurrency: "GBP",
-      price: (result.availability.pricePence / 100).toFixed(2),
-      availability: result.availability.inStock
-        ? "https://schema.org/InStock"
-        : "https://schema.org/OutOfStock",
+      price: (publicProduct.defaultPricePence / 100).toFixed(2),
+      availability: "https://schema.org/InStock",
     },
   };
 
@@ -74,8 +74,7 @@ export default async function ProductPage({
     <>
       <Header />
       <ProductDetail
-        product={result.product}
-        availability={result.availability}
+        product={publicProduct}
       />
       <Footer />
       <script

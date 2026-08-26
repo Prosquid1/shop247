@@ -35,6 +35,7 @@ type Product = {
   summary: string;
   description: string;
   image: string;
+  defaultPricePence: number;
   availability?: {
     inStock: boolean;
     pricePence: number;
@@ -639,7 +640,10 @@ export default function Storefront({ products }: { products: Product[] }) {
                         </Link>
                       </h3>
                       <strong>
-                        {formatPounds(product.availability?.pricePence || 0)}
+                        {formatPounds(
+                          product.availability?.pricePence ||
+                            product.defaultPricePence,
+                        )}
                       </strong>
                     </div>
                     <p>{product.summary}</p>
@@ -655,12 +659,11 @@ export default function Storefront({ products }: { products: Product[] }) {
                       <span className="stock-pill">
                         {product.availability?.inStock
                           ? "In stock"
-                          : "Unavailable"}
+                          : "Live check"}
                       </span>
                       <button
                         type="button"
                         onClick={() => addToBasket(product)}
-                        disabled={!product.availability?.inStock}
                       >
                         Add to Cart
                       </button>
@@ -783,7 +786,10 @@ export default function Storefront({ products }: { products: Product[] }) {
                         <div>
                           <strong>{item.name}</strong>
                           <span>
-                            {formatPounds(item.availability?.pricePence || 0)}
+                            {formatPounds(
+                              item.availability?.pricePence ||
+                                item.defaultPricePence,
+                            )}
                           </span>
                         </div>
                         <div className="quantity-control">

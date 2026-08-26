@@ -26,8 +26,9 @@ type ProductDetailProps = {
     summary: string;
     description: string;
     image: string;
+    defaultPricePence: number;
   };
-  availability: {
+  availability?: {
     inStock: boolean;
     pricePence: number;
     deliveryFeePence: number;
@@ -106,8 +107,12 @@ export default function ProductDetail({
           <h1>{product.name}</h1>
           <p>{product.description}</p>
           <div className="detail-price">
-            <strong>{formatPounds(availability.pricePence)}</strong>
-            <span>{availability.deliveryPromise}</span>
+            <strong>
+              {formatPounds(
+                availability?.pricePence || product.defaultPricePence,
+              )}
+            </strong>
+            <span>{availability?.deliveryPromise || "Delivered in 2 hours"}</span>
           </div>
           <div className="detail-quantity-row">
             <span>Quantity</span>
@@ -136,7 +141,9 @@ export default function ProductDetail({
           <div className="promise-list">
             <span>
               <CheckCircle2 size={18} />
-              {availability.inStock ? "In stock" : "Stock check required"}
+              {availability?.inStock
+                ? "In stock"
+                : "Live stock check before payment"}
             </span>
             <span>
               <Clock3 size={18} />
@@ -152,7 +159,6 @@ export default function ProductDetail({
               type="button"
               className="primary-link detail-add-button"
               onClick={addFromDetail}
-              disabled={!availability.inStock}
             >
               Buy Now
             </button>
@@ -160,10 +166,9 @@ export default function ProductDetail({
               type="button"
               className="detail-secondary-button"
               onClick={addFromDetail}
-              disabled={!availability.inStock}
             >
               <ShoppingBag size={18} />
-              {availability.inStock ? "Add to Cart" : "Stock unavailable"}
+              Add to Cart
             </button>
           </div>
           <div className="detail-delivery-info">

@@ -59,9 +59,9 @@ src/server/shop/catalog/catalog.json
 
 Each product contains public customer-facing fields such as name, slug, category, description, image, default price, package size, and package category.
 
-Each product also contains private `sources`. Sources define where the product can be checked or fulfilled from. They include store IDs, SKUs, priority, and enabled flags. This is operational data and is not returned directly to the browser.
+The catalogue is intentionally product-only. It no longer needs to hardcode retailer stores or product sources. Runtime inventory discovery decides where the item can be bought in London.
 
-Stores define adapter type, branches, pickup addresses, and optional credential env names.
+Legacy `stores` and `sources` are still supported by the schema so older catalogue entries can keep working, but the preferred path is now product-only catalogue data plus AI inventory discovery.
 
 ## Availability Flow
 
@@ -69,6 +69,7 @@ Availability is handled by:
 
 ```text
 src/server/shop/availability.ts
+src/server/shop/providers/anthropic-search.ts
 src/server/shop/providers/manual.ts
 src/server/shop/providers/http-json.ts
 src/app/api/shop/availability/route.ts
@@ -76,7 +77,9 @@ src/app/api/shop/availability/route.ts
 
 The browser calls `/api/shop/availability` when basket items need refreshing. The API returns only public product and availability data.
 
-The server checks product sources by priority. The first enabled source with stock wins. If a source is in stock, the response includes:
+When `SHOP_AI_INVENTORY_ENABLED=true`, or when a product has no configured legacy source, the server asks Anthropic to search current web results for London availability. The AI provider returns a structured inventory result that includes current stock confidence, GBP price, product URL, product image, retailer name, pickup branch, and evidence.
+
+The browser never receives private sourcing details. It only receives:
 
 1. `inStock`
 2. `pricePence`
@@ -86,7 +89,9 @@ The server checks product sources by priority. The first enabled source with sto
 6. `checkedAt`
 7. `expiresAt`
 
-The internal source used for fulfilment remains private on the server.
+The internal source used for fulfilment remains private on the server and is carried into checkout metadata for operations.
+
+Anthropic web search should be treated as a discovery layer, not a guaranteed retailer stock contract. For high-volume production use, direct retailer APIs or approved affiliate/commerce feeds are still preferable.
 
 ## Quote Flow
 
@@ -209,6 +214,8 @@ Required for real production checkout:
 NEXT_PUBLIC_SITE_URL
 SHOP_QUOTE_SIGNING_SECRET
 STRIPE_SECRET_KEY
+ANTHROPIC_API_KEY
+SHOP_AI_INVENTORY_ENABLED
 GOOGLE_MAPS_SERVER_API_KEY
 SEND247_BOT_API_URL
 SEND247_PUBLIC_API_KEY
@@ -217,6 +224,7 @@ SEND247_PUBLIC_API_KEY
 Optional or future-facing:
 
 ```text
+ANTHROPIC_MODEL
 DATABASE_URL
 DATABASE_SSL
 SHOP_OPERATIONS_WEBHOOK_URL
