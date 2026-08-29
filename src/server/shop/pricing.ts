@@ -49,6 +49,8 @@ export async function calculateDeliveryFee(
     throw new Error("Send247 quote endpoint is required for delivery pricing.");
   }
 
+  const publicApiKey = process.env.SEND247_PUBLIC_API_KEY;
+
   const firstResult = results[0];
   const firstSlug = slugs[0];
   const totalItems = quantities.reduce(
@@ -87,7 +89,7 @@ export async function calculateDeliveryFee(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        // "x-clickdrop-api-key": publicApiKey,
+        ...(publicApiKey ? { "x-clickdrop-api-key": publicApiKey } : {}),
       },
       body: JSON.stringify({
         sender: {

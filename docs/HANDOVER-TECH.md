@@ -129,7 +129,7 @@ Tokens are signed with HMAC-SHA256 (`security.ts`). Sourced-product tokens use `
 | Var | Meaning |
 |---|---|
 | `SEND247_BOT_API_URL` | Base URL of the Send247 courier pricing + address API. Required for real quotes. |
-| `SEND247_PUBLIC_API_KEY` | Reserved for the Send247 API key header (currently commented out in `pricing.ts`). |
+| `SEND247_PUBLIC_API_KEY` | Sent as the `x-clickdrop-api-key` header to the Send247 pricing API when set. |
 | `SHOP_ADDITIONAL_ITEM_DELIVERY_FEE_PENCE` | Surcharge (pence) per extra item after the first. Default 500. |
 
 ### Dev bypasses (never set in production)
