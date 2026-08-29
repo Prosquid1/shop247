@@ -3,6 +3,8 @@
 // visitor has sourced in localStorage so their detail page can be opened
 // directly at /shop/sourced/[slug].
 
+export type ProductSpec = { label: string; value: string };
+
 export type SourcedProduct = {
   id: string;
   slug: string;
@@ -17,6 +19,7 @@ export type SourcedProduct = {
   defaultPricePence: number;
   packageSize?: "s" | "m" | "l" | "xl";
   packageCategoryId?: string;
+  specs?: ProductSpec[];
   sourceToken?: string;
   sourceLabel?: string;
 };

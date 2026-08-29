@@ -41,6 +41,7 @@ type Product = {
   defaultPricePence: number;
   packageSize?: "s" | "m" | "l" | "xl";
   packageCategoryId?: string;
+  specs?: { label: string; value: string }[];
   sourceToken?: string;
   sourceLabel?: string;
   availability?: {

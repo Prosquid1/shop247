@@ -51,6 +51,10 @@ const sourcedProductPayloadSchema = z.object({
   deliveryFeePence: z.number().int().nonnegative(),
   packageSize: z.enum(["s", "m", "l", "xl"]),
   packageCategoryId: z.string().min(1),
+  specs: z
+    .array(z.object({ label: z.string().min(1).max(40), value: z.string().min(1).max(80) }))
+    .max(6)
+    .optional(),
   source: z.object({
     retailerName: z.string().min(1),
     retailerProductId: z.string().min(1),
@@ -131,6 +135,66 @@ function buildPickupBiasedQuery(productName: string) {
   return `${cleanProductQuery(productName)} ${PICKUP_QUERY_RETAILERS.join(" ")}`.trim();
 }
 
+// Customer-facing labels must not read like a scraped merchant handle: drop
+// "online", domain suffixes, and "- X Seller" tails, and tidy the spacing.
+function tidyRetailerName(name: string) {
+  const tidied = name
+    .replace(/\s*[-–—|]\s*[^-–—|]*\b(seller|marketplace)\b.*$/i, "")
+    .replace(/\.(co\.uk|com|uk|net|store)\b/gi, "")
+    .replace(/\bonline\b/gi, "")
+    .replace(/\s*[-–—|]\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  return tidied || name;
+}
+
+function pastedBrandFromUrl(url: URL) {
+  return url.hostname.replace(/^www\./, "").split(".")[0] || "";
+}
+
+// Strip any mention of the retailer(s) from customer-facing copy so the blurb
+// never contradicts (or exposes) the pickup store.
+function stripRetailerMentions(text: string, retailers: string[]) {
+  let cleaned = text;
+
+  for (const raw of retailers) {
+    const retailer = (raw || "").trim();
+    if (retailer.length < 3) continue;
+
+    const escaped = retailer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned
+      .replace(
+        new RegExp(`\\s*\\b(?:from|at|by|via|on|through|sold by)\\b\\s+${escaped}\\b`, "gi"),
+        "",
+      )
+      .replace(new RegExp(`\\b${escaped}\\b`, "gi"), "");
+  }
+
+  return cleaned
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;])/g, "$1")
+    .replace(/(^[\s,.;–—-]+)|([\s,;–—-]+$)/g, "")
+    .trim();
+}
+
+type ProductSpec = { label: string; value: string };
+
+function sanitizeSpecs(
+  specs: Array<{ label?: string; value?: string }> | undefined,
+): ProductSpec[] | undefined {
+  if (!Array.isArray(specs)) return undefined;
+
+  const cleaned = specs
+    .map((spec) => ({
+      label: (spec.label || "").trim().slice(0, 40),
+      value: (spec.value || "").trim().slice(0, 80),
+    }))
+    .filter((spec) => spec.label && spec.value);
+
+  return cleaned.length ? cleaned.slice(0, 6) : undefined;
+}
+
 type GeminiSourceVerdict = {
   found: boolean;
   candidateIndex?: number;
@@ -140,6 +204,7 @@ type GeminiSourceVerdict = {
   category?: string;
   packageSize?: Product["packageSize"];
   evidence?: string;
+  specs?: Array<{ label?: string; value?: string }>;
 };
 
 function getSourceSecret() {
@@ -328,6 +393,8 @@ Rules:
 - Select the candidate that best matches the pasted product (correct model and variant).
 - It must be a real product, sold new, priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
 ${pickupRules}
+- Do NOT mention any shop, retailer, website, or seller in "name" or "summary" (the product's own brand is fine). These are customer-facing and must not name where it is bought.
+- "specs" must list up to 5 key specifications that are explicitly stated in the page title/description or the candidate titles (e.g. size, weight, capacity, colour, model, material). Only include specs you are sure are real; if unsure, return an empty list. Never invent values.
 - Do not invent any price, URL, retailer, or stock status.
 - If none match, return found false.
 
@@ -340,6 +407,7 @@ Return exactly this JSON:
   "summary": "Short customer-facing reason this is a good same-day item",
   "category": "Short category",
   "packageSize": "s",
+  "specs": [{"label": "Weight", "value": "1kg"}],
   "evidence": "One short sentence explaining why this candidate matches."
 }`;
 }
@@ -587,7 +655,20 @@ export async function sourceProductFromLink(productLink: string) {
   const [primarySource, ...fallbackSources] =
     dedupeSourcedCandidates(candidateSources);
   const packageSize = normalizePackageSize(verdict.packageSize);
-  const name = (verdict.name || chosen.title).slice(0, 120);
+  // Keep customer-facing copy free of any retailer name (the pasted online
+  // retailer or the actual pickup store), so the blurb never contradicts the
+  // "found via" label or leaks operational sourcing detail.
+  const retailerNames = [chosen.source, pastedBrandFromUrl(submittedUrl)];
+  const name =
+    (stripRetailerMentions(verdict.name || chosen.title, retailerNames) ||
+      chosen.title).slice(0, 120);
+  const summary =
+    stripRetailerMentions(verdict.summary || "", retailerNames) ||
+    "Sourced for you for same-day London pickup and delivery.";
+  const descriptionBody =
+    stripRetailerMentions(verdict.summary || page.description || chosen.title, retailerNames) ||
+    name;
+  const specs = sanitizeSpecs(verdict.specs);
   const slug = `sourced-${slugify(`${name}-${chosen.source}`)}-${crypto
     .randomBytes(3)
     .toString("hex")}`;
@@ -597,10 +678,8 @@ export async function sourceProductFromLink(productLink: string) {
     slug,
     name,
     category: (verdict.category || "Sourced for you").slice(0, 80),
-    summary:
-      verdict.summary ||
-      `We found this item through ${chosen.source} and can arrange pickup and delivery.`,
-    description: `${verdict.summary || page.description || chosen.title} Send247 will arrange pickup from the sourced retailer and delivery once payment is complete.`,
+    summary: summary.slice(0, 200),
+    description: `${descriptionBody} Send247 arranges pickup and delivery once payment is complete.`,
     image: chosen.imageUrl || page.image || "/icon-512.png",
     ratingAverage: chosen.ratingAverage,
     ratingCount: chosen.ratingCount,
@@ -609,6 +688,7 @@ export async function sourceProductFromLink(productLink: string) {
     deliveryFeePence: deliveryFeePence(packageSize),
     packageSize,
     packageCategoryId: DEFAULT_PACKAGE_CATEGORY_ID,
+    specs,
     source: {
       retailerName: primarySource.retailerName,
       retailerProductId: primarySource.retailerProductId,
@@ -634,8 +714,9 @@ export async function sourceProductFromLink(productLink: string) {
       ratingCount: payload.ratingCount,
       lastPulledAt: payload.lastPulledAt,
       defaultPricePence: payload.defaultPricePence,
+      specs: payload.specs,
       sourceToken: createSourceProductToken(payload),
-      sourceLabel: payload.source.retailerName,
+      sourceLabel: tidyRetailerName(payload.source.retailerName),
     },
   };
 }
@@ -707,8 +788,9 @@ export async function checkSourceProductAvailability(
       defaultPricePence: selectedSource.pricePence,
       packageSize: product.packageSize,
       packageCategoryId: product.packageCategoryId,
+      specs: product.specs,
       sourceToken,
-      sourceLabel: selectedSource.retailerName,
+      sourceLabel: tidyRetailerName(selectedSource.retailerName),
     },
     availability: {
       inStock: true,

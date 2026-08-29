@@ -32,6 +32,7 @@ type ProductDetailProps = {
     ratingCount?: number;
     lastPulledAt?: string;
     defaultPricePence: number;
+    specs?: { label: string; value: string }[];
   };
   availability?: {
     inStock: boolean;
@@ -161,6 +162,16 @@ export default function ProductDetail({
           </p>
           <h1>{product.name}</h1>
           <p>{product.description}</p>
+          {product.specs && product.specs.length > 0 ? (
+            <dl className="detail-specs">
+              {product.specs.map((spec) => (
+                <div key={`${spec.label}-${spec.value}`}>
+                  <dt>{spec.label}</dt>
+                  <dd>{spec.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
           <div className="detail-price">
             <strong>
               {formatPounds(

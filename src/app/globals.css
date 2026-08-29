@@ -1751,6 +1751,40 @@ body {
   text-decoration: underline;
 }
 
+.detail-specs {
+  display: grid;
+  gap: 0;
+  margin: 4px 0 4px;
+  border: 1px solid var(--shop-line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.detail-specs > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 40%) 1fr;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--shop-line);
+}
+
+.detail-specs > div:last-child {
+  border-bottom: none;
+}
+
+.detail-specs dt {
+  color: var(--shop-muted, #64748b);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.detail-specs dd {
+  margin: 0;
+  color: var(--shop-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
 .detail-page-message {
   display: grid;
   place-items: center;
