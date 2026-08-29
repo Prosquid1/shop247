@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState, useTransition, type FormEvent } from "rea
 import CartButton from "@/components/CartButton";
 import Header from "@/components/Header";
 import { formatPounds } from "@/lib/shop/money";
+import { rememberSourcedProduct } from "@/lib/shop/sourced";
 
 type Product = {
   id: string;
@@ -776,9 +777,10 @@ export default function Storefront({ products }: { products: Product[] }) {
       }
 
       setSourcedProduct(data.product);
+      rememberSourcedProduct(data.product);
       setSourceMessageTone("success");
       setSourceMessage(
-        "Found a matching item. Add it to your basket to price delivery.",
+        "Found a matching item. Open its details or add it to your basket to price delivery.",
       );
     } catch {
       setIsSourcingProduct(false);
@@ -866,17 +868,25 @@ export default function Storefront({ products }: { products: Product[] }) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3 }}
             >
-              <div className="sourced-result-image">
+              <Link
+                className="sourced-result-image"
+                href={`/shop/sourced/${sourcedProduct.slug}`}
+                aria-label={`View details for ${sourcedProduct.name}`}
+              >
                 <Image
                   src={sourcedProduct.image}
                   alt={sourcedProduct.name}
                   fill
                   sizes="180px"
                 />
-              </div>
+              </Link>
               <div>
                 <span>Found via {sourcedProduct.sourceLabel || "Google Shopping"}</span>
-                <h3>{sourcedProduct.name}</h3>
+                <h3>
+                  <Link href={`/shop/sourced/${sourcedProduct.slug}`}>
+                    {sourcedProduct.name}
+                  </Link>
+                </h3>
                 <p>{sourcedProduct.summary}</p>
                 <ProductRating product={sourcedProduct} />
               </div>
@@ -885,6 +895,12 @@ export default function Storefront({ products }: { products: Product[] }) {
                 <button type="button" onClick={() => addToBasket(sourcedProduct)}>
                   Add sourced item
                 </button>
+                <Link
+                  className="sourced-result-detail-link"
+                  href={`/shop/sourced/${sourcedProduct.slug}`}
+                >
+                  View details
+                </Link>
               </div>
             </motion.article>
           ) : null}

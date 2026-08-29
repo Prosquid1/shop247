@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { formatPounds } from "@/lib/shop/money";
+import type { SourcedProduct } from "@/lib/shop/sourced";
 
 type ProductDetailProps = {
   product: {
@@ -39,6 +40,10 @@ type ProductDetailProps = {
     totalPence: number;
     deliveryPromise: "Delivered in 2 hours";
   };
+  // Present when this is a link-sourced product. The full snapshot must be
+  // stored in the basket (not just a quantity) so the storefront can restore
+  // and price it, since it is not in the catalog.
+  sourceProduct?: SourcedProduct;
 };
 
 type StoredBasketEntry =
@@ -62,6 +67,7 @@ function formatRatingCount(count: number) {
 export default function ProductDetail({
   product,
   availability,
+  sourceProduct,
 }: ProductDetailProps) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -84,11 +90,31 @@ export default function ProductDetail({
         ? currentEntry
         : Number(currentEntry?.quantity);
 
-    basketQuantities[product.slug] = Math.min(
+    const nextQuantity = Math.min(
       10,
       Math.max(0, Number.isFinite(currentQuantity) ? currentQuantity : 0) +
         quantity,
     );
+
+    if (sourceProduct) {
+      // Sourced items are not in the catalog, so persist the full snapshot and
+      // ask the storefront to open the basket on arrival.
+      basketQuantities[product.slug] = {
+        quantity: nextQuantity,
+        product: sourceProduct,
+      };
+      window.localStorage.setItem(
+        "send247-store-basket",
+        JSON.stringify(basketQuantities),
+      );
+      window.localStorage.setItem("send247-store-open-basket", "1");
+      window.localStorage.removeItem("send247-store-pending-product");
+      window.localStorage.removeItem("send247-store-pending-quantity");
+      router.push("/#products");
+      return;
+    }
+
+    basketQuantities[product.slug] = nextQuantity;
 
     window.localStorage.setItem(
       "send247-store-basket",

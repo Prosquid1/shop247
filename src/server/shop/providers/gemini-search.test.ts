@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   buildCandidateFallbackOrder,
+  explainShoppingCandidateRejections,
   isKnownInStoreRetailer,
   isKnownOnlineOnlyRetailer,
   isPickupCapableShoppingCandidate,
@@ -75,5 +76,19 @@ describe("Google Shopping pickup eligibility", () => {
       candidates[1],
       candidates[2],
     ]);
+  });
+
+  it("explains when all Google Shopping candidates are refurbished or second-hand", () => {
+    expect(
+      explainShoppingCandidateRejections([
+        {
+          reason: "refurbished_or_second_hand",
+          title: "Bose QuietComfort Ultra Wireless Headphones",
+          source: "Bose UK",
+          pricePence: 26995,
+          secondHandCondition: "refurbished",
+        },
+      ]),
+    ).toContain("marked as refurbished");
   });
 });

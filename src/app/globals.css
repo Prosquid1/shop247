@@ -1712,6 +1712,7 @@ body {
 
 .sourced-result-image {
   position: relative;
+  display: block;
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: 16px;
@@ -1728,6 +1729,52 @@ body {
   font-size: 20px;
   font-weight: 900;
   letter-spacing: -0.02em;
+}
+
+.sourced-result-card h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sourced-result-card h3 a:hover {
+  text-decoration: underline;
+}
+
+.sourced-result-detail-link {
+  color: var(--shop-green);
+  font-weight: 800;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.sourced-result-detail-link:hover {
+  text-decoration: underline;
+}
+
+.detail-page-message {
+  display: grid;
+  place-items: center;
+  min-height: 46vh;
+  text-align: center;
+}
+
+.detail-message-card {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  max-width: 460px;
+}
+
+.detail-message-card h1 {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.detail-message-card p,
+.detail-message-text {
+  color: var(--shop-muted, #64748b);
+  line-height: 1.6;
 }
 
 .sourced-result-action {

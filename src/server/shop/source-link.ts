@@ -7,8 +7,10 @@ import {
   findNearestBranch,
   getGeminiClient,
   buildCandidateFallbackOrder,
+  explainShoppingCandidateRejections,
   resolveDirectRetailerLink,
-  searchGoogleShoppingByQuery,
+  resolveProductNameFromUrl,
+  searchGoogleShoppingByQueryWithDiagnostics,
   slugify,
   type ShoppingCandidate,
 } from "./providers/gemini-search";
@@ -66,7 +68,48 @@ type ProductPageSnapshot = {
   title: string;
   description?: string;
   image?: string;
+  // false when the retailer blocked our fetch (e.g. 403) and the title was
+  // recovered from the URL rather than the real page.
+  readable: boolean;
 };
+
+// Generic path words that carry no product identity on their own.
+const GENERIC_QUERY_WORDS = new Set([
+  "product",
+  "products",
+  "item",
+  "items",
+  "buy",
+  "shop",
+  "store",
+  "p",
+  "gp",
+  "dp",
+  "home",
+  "index",
+  "en",
+  "uk",
+  "gb",
+]);
+
+// A sourcing query is too weak to search when it has fewer than two meaningful
+// words left after dropping generic tokens (e.g. Argos "/product/1346275"
+// collapses to just "product").
+function isWeakSourcingQuery(title: string) {
+  const cleaned = title
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return true;
+
+  const meaningfulWords = cleaned
+    .split(" ")
+    .filter((word) => word && !GENERIC_QUERY_WORDS.has(word));
+
+  return meaningfulWords.length < 2;
+}
 
 type GeminiSourceVerdict = {
   found: boolean;
@@ -150,42 +193,84 @@ function fallbackTitleFromUrl(url: URL) {
   return parts.at(-1) || url.hostname.replace(/^www\./, "");
 }
 
-async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
+const DIRECT_FETCH_USER_AGENT =
+  "Mozilla/5.0 (compatible; Send247ProductSourcing/1.0; +https://send247.uk)";
+
+async function fetchDirect(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url.toString(), {
+    const response = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (compatible; Send247ProductSourcing/1.0; +https://send247.uk)",
-      },
+      headers: { "User-Agent": DIRECT_FETCH_USER_AGENT },
     });
 
-    if (!response.ok) {
-      throw new Error("Product page could not be loaded.");
+    return response.ok ? await response.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Optional scraper/proxy provider (route "B") for retailers that block direct
+// reads (e.g. Argos returns 403 to datacenter IPs). Off by default; enable with
+// SHOP_SCRAPER_ENABLED=true and configure SHOP_SCRAPER_ENDPOINT (a base URL that
+// accepts ?url=) plus SHOP_SCRAPER_API_KEY. Uses a ScraperAPI-style request
+// shape; set SHOP_SCRAPER_RENDER=true for providers that need JS rendering.
+async function fetchViaScraper(url: string): Promise<string | null> {
+  if (process.env.SHOP_SCRAPER_ENABLED !== "true") return null;
+
+  const endpoint = process.env.SHOP_SCRAPER_ENDPOINT;
+  const apiKey = process.env.SHOP_SCRAPER_API_KEY;
+  if (!endpoint || !apiKey) return null;
+
+  try {
+    const scraperUrl = new URL(endpoint);
+    scraperUrl.searchParams.set("api_key", apiKey);
+    scraperUrl.searchParams.set("url", url);
+    if (process.env.SHOP_SCRAPER_RENDER === "true") {
+      scraperUrl.searchParams.set("render", "true");
     }
 
-    const html = await response.text();
-    const title = getTitle(html);
-    const description =
-      getMetaContent(html, "description") ||
-      getMetaContent(html, "og:description") ||
-      getMetaContent(html, "twitter:description");
-    const image =
-      getMetaContent(html, "og:image") || getMetaContent(html, "twitter:image");
+    const response = await fetch(scraperUrl.toString(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(25_000),
+    });
 
-    return {
-      submittedUrl: url.toString(),
-      title: decodeHtml(title || fallbackTitleFromUrl(url)).slice(0, 180),
-      description: description ? decodeHtml(description).slice(0, 240) : undefined,
-      image: normalizeHttpsUrl(image),
-    };
+    return response.ok ? await response.text() : null;
   } catch {
+    return null;
+  }
+}
+
+async function fetchProductHtml(url: string): Promise<string | null> {
+  return (await fetchDirect(url)) ?? (await fetchViaScraper(url));
+}
+
+async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
+  const html = await fetchProductHtml(url.toString());
+
+  if (!html) {
     return {
       submittedUrl: url.toString(),
       title: fallbackTitleFromUrl(url).slice(0, 180),
+      readable: false,
     };
   }
+
+  const title = getTitle(html);
+  const description =
+    getMetaContent(html, "description") ||
+    getMetaContent(html, "og:description") ||
+    getMetaContent(html, "twitter:description");
+  const image =
+    getMetaContent(html, "og:image") || getMetaContent(html, "twitter:image");
+
+  return {
+    submittedUrl: url.toString(),
+    title: decodeHtml(title || fallbackTitleFromUrl(url)).slice(0, 180),
+    description: description ? decodeHtml(description).slice(0, 240) : undefined,
+    image: normalizeHttpsUrl(image),
+    readable: Boolean(title),
+  };
 }
 
 function buildSourcingPrompt(
@@ -339,12 +424,31 @@ export async function sourceProductFromLink(productLink: string) {
   }
 
   const page = await readProductPage(submittedUrl);
-  const candidates = await searchGoogleShoppingByQuery(page.title);
+  let searchQuery = page.title;
+
+  // Some retailers (e.g. Argos) block automated page reads with a 403, and when
+  // the link is only a numeric product id we cannot recover a product name from
+  // it. Before giving up, ask Gemini to identify the product via Google Search
+  // grounding (Google has the page indexed even though we are blocked). If that
+  // still cannot name the product, say so plainly instead of running a useless
+  // generic search.
+  if (!page.readable && isWeakSourcingQuery(page.title)) {
+    const resolvedName = await resolveProductNameFromUrl(submittedUrl.toString());
+
+    if (!resolvedName || isWeakSourcingQuery(resolvedName)) {
+      throw new Error(
+        "We couldn't read this retailer's page (it blocks automated access) and we couldn't identify the product from the link. Try a link that shows the product name in the address, or the same item from another retailer.",
+      );
+    }
+
+    searchQuery = resolvedName;
+  }
+
+  const { candidates, rejections } =
+    await searchGoogleShoppingByQueryWithDiagnostics(searchQuery);
 
   if (!candidates.length) {
-    throw new Error(
-      "We could not find a matching Google Shopping item.",
-    );
+    throw new Error(explainShoppingCandidateRejections(rejections));
   }
 
   const verdict = await askGeminiToSource(page, candidates);

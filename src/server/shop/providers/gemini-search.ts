@@ -246,6 +246,19 @@ type SerpApiShoppingResponse = {
   shopping_results?: SerpApiShoppingResult[];
 };
 
+type ShoppingCandidateRejectionReason =
+  | "missing_listing_data"
+  | "refurbished_or_second_hand"
+  | "below_minimum_price";
+
+export type ShoppingCandidateRejection = {
+  reason: ShoppingCandidateRejectionReason;
+  title?: string;
+  source?: string;
+  pricePence?: number;
+  secondHandCondition?: string;
+};
+
 function getInventoryRefreshIntervalMs() {
   const configured = process.env.SHOP_INVENTORY_REFRESH_INTERVAL_MS;
 
@@ -261,12 +274,153 @@ function getInventoryRefreshIntervalMs() {
   return interval;
 }
 
+function shoppingCandidateFromResult(item: SerpApiShoppingResult) {
+  if (
+    typeof item.title !== "string" ||
+    typeof item.source !== "string" ||
+    typeof item.product_link !== "string" ||
+    typeof item.extracted_price !== "number"
+  ) {
+    return {
+      rejection: {
+        reason: "missing_listing_data" as const,
+        title: item.title,
+        source: item.source,
+      },
+    };
+  }
+
+  const pricePence = Math.round(item.extracted_price * 100);
+
+  if (item.second_hand_condition) {
+    return {
+      rejection: {
+        reason: "refurbished_or_second_hand" as const,
+        title: item.title,
+        source: item.source,
+        pricePence,
+        secondHandCondition: item.second_hand_condition,
+      },
+    };
+  }
+
+  if (!meetsMinimumProductPrice(pricePence)) {
+    return {
+      rejection: {
+        reason: "below_minimum_price" as const,
+        title: item.title,
+        source: item.source,
+        pricePence,
+      },
+    };
+  }
+
+  return {
+    candidate: {
+      title: item.title,
+      source: item.source,
+      pricePence,
+      productUrl: item.product_link,
+      imageUrl: normalizeHttpsUrl(item.thumbnail),
+      ratingAverage:
+        typeof item.rating === "number" && item.rating >= 0 && item.rating <= 5
+          ? item.rating
+          : undefined,
+      ratingCount:
+        Number.isInteger(item.reviews) && item.reviews! >= 0
+          ? item.reviews
+          : undefined,
+      inShop: Boolean(item.extensions?.some((extension) => /in shop/i.test(extension))),
+      immersiveToken: item.immersive_product_page_token,
+    } satisfies ShoppingCandidate,
+  };
+}
+
+export function explainShoppingCandidateRejections(
+  rejections: ShoppingCandidateRejection[],
+) {
+  if (
+    rejections.length > 0 &&
+    rejections.every((item) => item.reason === "refurbished_or_second_hand")
+  ) {
+    const condition =
+      rejections.find((item) => item.secondHandCondition)?.secondHandCondition ||
+      "refurbished or second-hand";
+
+    return `We found Google Shopping results for this product, but they are marked as ${condition}. Send247 can only source new items for now.`;
+  }
+
+  if (
+    rejections.length > 0 &&
+    rejections.every((item) => item.reason === "below_minimum_price")
+  ) {
+    return `We found Google Shopping results for this product, but none met the current minimum product price of £${(MIN_PRODUCT_PRICE_PENCE / 100).toFixed(2)}.`;
+  }
+
+  return "We could not find a matching Google Shopping item.";
+}
+
+type UrlProductResolution = {
+  found: boolean;
+  productName?: string;
+};
+
+// When a retailer blocks our direct page read (e.g. Argos returns 403) or the
+// link carries no product name, ask Gemini to identify the product using Google
+// Search grounding. Google has crawled the retailer page even though we cannot
+// fetch it, so the model can recover a real product name. Returns a clean name
+// to search Google Shopping with, or null when it cannot confidently identify
+// the product. Disable with SHOP_GEMINI_URL_RESOLVER=false.
+export async function resolveProductNameFromUrl(
+  url: string,
+  hint?: string,
+): Promise<string | null> {
+  if (process.env.SHOP_GEMINI_URL_RESOLVER === "false") {
+    return null;
+  }
+
+  const prompt = `A Send247 customer pasted this product link, but we could not read the page directly.
+URL: ${url}
+${hint ? `Weak hint from the link path: "${hint}"` : ""}
+
+Use Google Search to identify the exact retail product sold at that URL: brand, model, and the key spec (size, capacity, colour, or edition). Rely only on what Google shows for that page. Do not guess or invent a product.
+
+Respond with ONLY this JSON and nothing else:
+{"found": true, "productName": "Brand Model Key-Spec"}
+If you cannot confidently identify the product, respond:
+{"found": false}`;
+
+  try {
+    const response = await getGeminiClient().models.generateContent({
+      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+        temperature: 0.1,
+        maxOutputTokens: 512,
+        abortSignal: AbortSignal.timeout(20_000),
+      },
+    });
+
+    const text = response.text?.trim();
+    if (!text) return null;
+
+    const parsed = extractJson<UrlProductResolution>(text);
+    if (!parsed.found || !parsed.productName) return null;
+
+    const name = parsed.productName.trim();
+    return name.length >= 3 ? name.slice(0, 180) : null;
+  } catch {
+    // Grounding may be unavailable or the request may fail; let the caller fall
+    // back to its normal "could not identify" handling.
+    return null;
+  }
+}
+
 // Google Shopping is the real source of candidate listings. Gemini is shown
 // these real listings to validate/rank both product match and physical-store
 // suitability; SerpAPI's "in shop" extension is treated as a hint only.
-export async function searchGoogleShoppingByQuery(
-  query: string,
-): Promise<ShoppingCandidate[]> {
+export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) {
   const apiKey = process.env.SERPAPI_API_KEY;
 
   if (!apiKey) {
@@ -294,35 +448,31 @@ export async function searchGoogleShoppingByQuery(
 
   const data = (await response.json()) as SerpApiShoppingResponse;
   const results = data.shopping_results || [];
+  const candidates: ShoppingCandidate[] = [];
+  const rejections: ShoppingCandidateRejection[] = [];
 
-  return results
-    .filter(
-      (item) =>
-        typeof item.title === "string" &&
-        typeof item.source === "string" &&
-        typeof item.product_link === "string" &&
-        typeof item.extracted_price === "number" &&
-        !item.second_hand_condition,
-    )
-    .map((item) => ({
-      title: item.title!,
-      source: item.source!,
-      pricePence: Math.round(item.extracted_price! * 100),
-      productUrl: item.product_link!,
-      imageUrl: normalizeHttpsUrl(item.thumbnail),
-      ratingAverage:
-        typeof item.rating === "number" && item.rating >= 0 && item.rating <= 5
-          ? item.rating
-          : undefined,
-      ratingCount:
-        Number.isInteger(item.reviews) && item.reviews! >= 0
-          ? item.reviews
-          : undefined,
-      inShop: Boolean(item.extensions?.some((extension) => /in shop/i.test(extension))),
-      immersiveToken: item.immersive_product_page_token,
-    }))
-    .filter((candidate) => meetsMinimumProductPrice(candidate.pricePence))
-    .slice(0, 16);
+  for (const item of results) {
+    const parsed = shoppingCandidateFromResult(item);
+
+    if (parsed.candidate) {
+      candidates.push(parsed.candidate);
+    } else if (parsed.rejection) {
+      rejections.push(parsed.rejection);
+    }
+  }
+
+  return {
+    candidates: candidates.slice(0, 16),
+    rejections,
+  };
+}
+
+export async function searchGoogleShoppingByQuery(
+  query: string,
+): Promise<ShoppingCandidate[]> {
+  const { candidates } = await searchGoogleShoppingByQueryWithDiagnostics(query);
+
+  return candidates;
 }
 
 async function searchGoogleShopping(product: Product): Promise<ShoppingCandidate[]> {
