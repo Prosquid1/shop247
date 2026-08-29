@@ -7,3 +7,28 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# Project context: Send247 Store
+
+Curated London storefront. Customers buy a **catalogue product** or **paste any UK product link**; a Send247 courier collects the item from a real shop and delivers in ~2h. The store holds **no stock** — checkout's pickup point is the real branch of whatever retailer the item was sourced from.
+
+Full detail: [docs/HANDOVER-TECH.md](docs/HANDOVER-TECH.md) (engineers + full env reference), [docs/HANDOVER-BUSINESS.md](docs/HANDOVER-BUSINESS.md) (owners), [docs/app-overview.md](docs/app-overview.md).
+
+**Stack:** Next.js App Router + React 19, TS, `@google/genai` (Gemini), SerpApi (Google Shopping + Google Maps), Stripe, Postgres (`pg`, optional; in-memory orders in dev), Resend (optional). Deploys on Vercel.
+
+**Two product paths**
+1. Catalogue — `src/server/shop/catalog/catalog.json`; availability via `manual`/`http-json` adapters or Gemini inventory (`SHOP_AI_INVENTORY_ENABLED`).
+2. Link-sourced — `src/server/shop/source-link.ts`. Pipeline: read page → if blocked/opaque, **Gemini + Google Search grounding** identifies the product (retries once) → **Google Shopping** candidates → **Gemini** validates same-product + pickup → **online-only fallback** (pickup-biased re-search) → **Maps-verified fallback** (accept specialist walk-in retailers Google Maps confirms have a real London branch, strict brand match). Emits a signed 30-min `sourceToken` (primary + ≤4 fallback retailers). Sourced items aren't in the catalogue; the client stores them in `localStorage` (`src/lib/shop/sourced.ts`) so `/shop/sourced/[slug]` can render a detail page.
+
+**Quote → checkout:** `/api/shop/quote` re-checks stock/price, resolves the branch as sender, gets Send247 delivery price, signs a 2-min quote → `/api/shop/checkout` re-verifies then creates a Stripe session. Tokens are HMAC-signed (`security.ts`): quote uses `SHOP_QUOTE_SIGNING_SECRET`, sourced uses `SHOP_SOURCE_SIGNING_SECRET`.
+
+**Gotchas**
+- Some retailers (e.g. Argos) return **403** to server-side reads regardless of User-Agent — identity then relies on Gemini grounding (or the optional, off-by-default scraper `SHOP_SCRAPER_ENABLED`).
+- Sourcing fallbacks are env-toggled, default **on** except the scraper: `SHOP_GEMINI_URL_RESOLVER`, `SHOP_PICKUP_FALLBACK_SEARCH`, `SHOP_MAPS_PICKUP_VERIFICATION`.
+- Never trust client-supplied prices; the built-in rate limiter is per-instance (add edge rate limiting).
+- Dev bypasses (never in prod): `SHOP_SKIP_AVAILABILITY_CHECK`, `SHOP_SKIP_VERIFICATION`.
+- `GEMINI_MODEL` defaults to `gemini-3.6-flash`; Gemini key needs **Google Search grounding** enabled.
+
+**Commands:** `npm run dev | test | typecheck | lint | build | db:migrate | check:production | catalog:generate`. Run `typecheck` + `test` before committing.
+
+**Deferred (agreed, not built):** (1) show pickup alternatives and let the customer choose (toggleable); (2) nearest-branch-first constrained to a **2h45m** fulfilment window — blocked because the Send247 pricing API returns no ETA. Build on `retailerHasLondonPresence` / `queryNearestBranch` in `providers/gemini-search.ts`.
