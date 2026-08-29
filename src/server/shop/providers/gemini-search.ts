@@ -23,6 +23,7 @@ export type ShoppingCandidate = {
 type ValidationResult = {
   found: boolean;
   candidateIndex?: number;
+  alternativeCandidateIndexes?: number[];
   evidence?: string;
 };
 
@@ -205,6 +206,29 @@ export function isPickupCapableShoppingCandidate(candidate: ShoppingCandidate) {
   return candidate.inShop || isKnownInStoreRetailer(candidate.source);
 }
 
+export function buildCandidateFallbackOrder<T>(
+  candidates: T[],
+  candidateIndex?: number,
+  alternativeCandidateIndexes: unknown[] = [],
+) {
+  const indexes = [candidateIndex, ...alternativeCandidateIndexes].filter(
+    (index): index is number =>
+      typeof index === "number" &&
+      Number.isInteger(index) &&
+      index >= 0 &&
+      index < candidates.length,
+  );
+  const seen = new Set<number>();
+
+  return indexes
+    .filter((index) => {
+      if (seen.has(index)) return false;
+      seen.add(index);
+      return true;
+    })
+    .map((index) => candidates[index]);
+}
+
 type SerpApiShoppingResult = {
   title?: string;
   source?: string;
@@ -237,9 +261,9 @@ function getInventoryRefreshIntervalMs() {
   return interval;
 }
 
-// Google Shopping is the real source of candidate listings. Gemini is only
-// ever shown this data to validate/rank it — it never searches the web or
-// self-reports a price, URL, or retailer.
+// Google Shopping is the real source of candidate listings. Gemini is shown
+// these real listings to validate/rank both product match and physical-store
+// suitability; SerpAPI's "in shop" extension is treated as a hint only.
 export async function searchGoogleShoppingByQuery(
   query: string,
 ): Promise<ShoppingCandidate[]> {
@@ -298,8 +322,7 @@ export async function searchGoogleShoppingByQuery(
       immersiveToken: item.immersive_product_page_token,
     }))
     .filter((candidate) => meetsMinimumProductPrice(candidate.pricePence))
-    .filter(isPickupCapableShoppingCandidate)
-    .slice(0, 10);
+    .slice(0, 16);
 }
 
 async function searchGoogleShopping(product: Product): Promise<ShoppingCandidate[]> {
@@ -444,7 +467,7 @@ function buildValidationPrompt(product: Product, candidates: ShoppingCandidate[]
   const listing = candidates
     .map(
       (candidate, index) =>
-        `${index}. "${candidate.title}" — sold by ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google marked available in shop" : "known physical-store retailer"})`,
+        `${index}. "${candidate.title}" — sold by ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google Shopping includes an in-shop hint" : "no in-shop hint from Google Shopping"})`,
     )
     .join("\n");
 
@@ -461,14 +484,18 @@ ${listing}
 Rules:
 - Pick the candidate index that is genuinely the same product (correct model and variant), sold new by a legitimate UK retailer.
 - Only accept listings priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
-- The retailer must sell through physical stores because Send247 has to send a courier to buy and collect the item in person.
+- You, not the Google Shopping in-shop hint, must decide whether the retailer is suitable for physical pickup.
+- Only accept retailers that operate physical stores where Send247 could realistically send a courier to walk in, pay, and collect the item.
+- Reject online-only retailers, marketplaces, private sellers, dropshippers, or retailers without a realistic UK physical-store pickup route.
 - Do not pick an accessory, case, replacement part, or an unrelated/incompatible bundle.
+- Add alternativeCandidateIndexes only for other candidates that are the same product and also physical-pickup suitable.
 - If none of the candidates are a genuine match, set "found" to false and omit "candidateIndex".
 
 Return exactly this JSON shape and nothing else:
 {
   "found": true,
   "candidateIndex": 0,
+  "alternativeCandidateIndexes": [1, 2],
   "evidence": "One short sentence explaining why this candidate matches."
 }`;
 }
@@ -517,20 +544,45 @@ export async function checkGeminiInventory(
   }
 
   const verdict = await askGeminiToValidate(product, candidates);
-  const chosen =
-    verdict.found && typeof verdict.candidateIndex === "number"
-      ? candidates[verdict.candidateIndex]
-      : undefined;
+  const candidateOrder = verdict.found
+    ? buildCandidateFallbackOrder(
+        candidates,
+        verdict.candidateIndex,
+        verdict.alternativeCandidateIndexes,
+      )
+    : [];
+  let chosen: ShoppingCandidate | undefined = candidateOrder[0];
 
   if (!chosen) {
     throw new Error(`No genuine Google Shopping match found for ${product.name}.`);
   }
 
-  const productUrl = await resolveDirectRetailerLink(chosen);
   // Only look up a real branch once we know where the customer is — a
   // postcode-less availability check (e.g. before delivery details are
   // entered) never reaches delivery pricing, so it doesn't need one.
-  const branch = postcode ? await findNearestBranch(chosen.source, postcode) : undefined;
+  let branch: Awaited<ReturnType<typeof findNearestBranch>> | undefined;
+
+  if (postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true") {
+    chosen = undefined;
+
+    for (const candidate of candidateOrder) {
+      try {
+        branch = await findNearestBranch(candidate.source, postcode);
+        chosen = candidate;
+        break;
+      } catch {
+        // Try the next Gemini-validated same-product retailer.
+      }
+    }
+
+    if (!chosen) {
+      throw new Error(
+        `No physical pickup branch found near this postcode for ${product.name}.`,
+      );
+    }
+  }
+
+  const productUrl = await resolveDirectRetailerLink(chosen);
 
   const result: AvailabilityResult = {
     productId: product.id,

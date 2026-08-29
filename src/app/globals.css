@@ -12,7 +12,14 @@
   --shop-radius: 28px;
   --shop-pill: 999px;
   --shadow: 0 18px 45px rgba(10, 44, 31, 0.08);
+  --success: #087f4c;
+  --success-soft: #e8f6ef;
   --danger: #bb1f31;
+  --danger-soft: #fdecef;
+  --warning: #a15c00;
+  --warning-soft: #fff5df;
+  --info: #315467;
+  --info-soft: #eaf3f7;
 }
 
 * {
@@ -2470,5 +2477,341 @@ body {
   .shop-view-controls,
   .shop-toolbar-actions {
     justify-content: space-between;
+  }
+}
+
+/* Typography hierarchy and button balance */
+body {
+  font-size: 16px;
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+.store-promo-bar,
+.store-header .nav-links,
+.nav-icon-link,
+.shop-filter-chips button,
+.shop-sort-control,
+.shop-sort-control select,
+.shop-page-heading p,
+.shop-page-heading nav,
+.product-card-footer button,
+.primary-action,
+.source-link-form button,
+.sourced-result-action button,
+.detail-add-button,
+.detail-secondary-button {
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.store-header .brand,
+.shop-page-heading h1,
+.source-link-copy h2,
+.shop-mini-heading p,
+.shop-section-title p,
+.sourced-result-card h3,
+.product-title-row h3,
+.product-title-row strong,
+.drawer-header h2,
+.quote-box h3,
+.payment-summary h3,
+.detail-copy h1,
+.detail-price strong,
+.collection-hero h1,
+.collection-products h2 {
+  font-weight: 700;
+  letter-spacing: -0.028em;
+}
+
+.store-header .nav-links {
+  font-size: 14px;
+}
+
+.nav-search input,
+.source-link-form input,
+.checkout-field input,
+.checkout-field textarea,
+.checkout-field select {
+  font-weight: 500;
+}
+
+.shop-page-heading h1 {
+  font-size: clamp(22px, 2vw, 28px);
+}
+
+.source-link-copy h2 {
+  max-width: 680px;
+  font-size: clamp(38px, 5.2vw, 64px);
+  line-height: 1;
+}
+
+.source-link-copy p,
+.sourced-result-card p,
+.source-link-message {
+  max-width: 620px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.source-link-copy span,
+.sourced-result-card > div:nth-child(2) > span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.shop-mini-heading p,
+.shop-section-title p {
+  font-size: clamp(20px, 2.1vw, 24px);
+  line-height: 1.18;
+  text-transform: none;
+}
+
+.shop-section-title span,
+.shop-filter-row > p,
+.shop-mini-heading span {
+  color: #6b736e;
+  font-weight: 500;
+}
+
+.product-title-row h3,
+.product-title-row strong {
+  font-size: 16px;
+  line-height: 1.22;
+}
+
+.product-title-row strong {
+  color: var(--shop-green);
+}
+
+.product-card-body {
+  gap: 8px;
+}
+
+.product-card-body p {
+  min-height: 40px;
+  color: #6b736e;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.rating-row small {
+  color: #657069;
+  font-weight: 500;
+}
+
+.product-card-footer button,
+.shop-filter-button,
+.source-link-form button,
+.sourced-result-action button,
+.primary-action,
+.detail-add-button,
+.detail-secondary-button {
+  min-height: 44px;
+  border-radius: var(--shop-pill);
+  padding-inline: 20px;
+  font-size: 14px;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.product-card-footer button {
+  min-height: 38px;
+  padding-inline: 18px;
+  font-size: 13px;
+}
+
+.shop-filter-chips button,
+.shop-sort-control {
+  min-height: 42px;
+  background: #f3f4f3;
+  color: #27302b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shop-filter-chips button.active,
+.shop-filter-button,
+.product-card-footer button,
+.product-card-footer button:not(:hover),
+.source-link-form button,
+.sourced-result-action button,
+.primary-action,
+.detail-add-button {
+  border-color: var(--shop-green);
+  background: var(--shop-green);
+  color: #ffffff;
+}
+
+.product-card-footer button:hover,
+.shop-filter-button:hover,
+.source-link-form button:hover,
+.sourced-result-action button:hover,
+.primary-action:hover,
+.detail-add-button:hover {
+  border-color: var(--shop-green-dark);
+  background: var(--shop-green-dark);
+  transform: translateY(-1px);
+}
+
+.detail-secondary-button {
+  border-color: var(--shop-green);
+  background: #ffffff;
+  color: var(--shop-green);
+}
+
+.detail-secondary-button:hover {
+  background: var(--shop-green-soft);
+  transform: translateY(-1px);
+}
+
+.product-card-footer button:disabled,
+.source-link-form button:disabled,
+.sourced-result-action button:disabled,
+.primary-action:disabled,
+.detail-add-button:disabled,
+.detail-secondary-button:disabled {
+  border-color: #b9c8c1;
+  background: #a9c5ba;
+  color: #ffffff;
+  cursor: not-allowed;
+  opacity: 1;
+  transform: none;
+}
+
+.drawer-header h2 {
+  font-size: clamp(30px, 3.2vw, 40px);
+  line-height: 1.08;
+}
+
+.basket-item h3,
+.quote-box h3,
+.payment-summary h3 {
+  letter-spacing: -0.015em;
+}
+
+.quote-box div strong,
+.checkout-success-summary strong {
+  font-weight: 650;
+}
+
+.is-success {
+  color: var(--success);
+}
+
+.is-warning {
+  color: var(--warning);
+}
+
+.is-danger {
+  color: var(--danger);
+}
+
+.is-info {
+  color: var(--info);
+}
+
+.stock-pill.is-success,
+.source-link-message.is-success,
+.drawer-message.is-success,
+.drawer-helper.is-success,
+.promise-list span.is-success {
+  color: var(--success);
+}
+
+.stock-pill.is-warning,
+.source-link-message.is-warning,
+.drawer-message.is-warning,
+.drawer-helper.is-warning,
+.promise-list span.is-warning {
+  color: var(--warning);
+}
+
+.stock-pill.is-danger,
+.source-link-message.is-danger,
+.drawer-message.is-danger,
+.drawer-helper.is-danger,
+.promise-list span.is-danger {
+  color: var(--danger);
+}
+
+.stock-pill.is-success {
+  background: var(--success-soft);
+}
+
+.stock-pill.is-warning {
+  background: var(--warning-soft);
+}
+
+.stock-pill.is-danger {
+  background: var(--danger-soft);
+}
+
+.source-link-message.is-success,
+.drawer-message.is-success,
+.drawer-helper.is-success {
+  border: 1px solid rgba(8, 127, 76, 0.18);
+  background: var(--success-soft);
+}
+
+.source-link-message.is-warning,
+.drawer-message.is-warning,
+.drawer-helper.is-warning {
+  border: 1px solid rgba(161, 92, 0, 0.2);
+  background: var(--warning-soft);
+}
+
+.source-link-message.is-danger,
+.drawer-message.is-danger,
+.drawer-helper.is-danger {
+  border: 1px solid rgba(187, 31, 49, 0.18);
+  background: var(--danger-soft);
+}
+
+.drawer-message,
+.drawer-helper {
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-weight: 650;
+}
+
+.promise-list span.is-success svg,
+.checkout-success svg {
+  color: var(--success);
+}
+
+.promise-list span.is-warning svg {
+  color: var(--warning);
+}
+
+.button-danger,
+button.is-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.button-warning,
+button.is-warning {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+@media (max-width: 720px) {
+  .source-link-copy h2 {
+    font-size: clamp(34px, 11vw, 48px);
+  }
+
+  .product-card-footer button,
+  .primary-action,
+  .source-link-form button,
+  .sourced-result-action button,
+  .detail-add-button,
+  .detail-secondary-button {
+    min-height: 48px;
   }
 }

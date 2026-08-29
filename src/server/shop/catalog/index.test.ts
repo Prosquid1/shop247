@@ -4,7 +4,7 @@ import { getActiveProducts, getProductBySlug } from ".";
 import { MIN_PRODUCT_PRICE_PENCE } from "../product-policy";
 
 describe("shop catalogue eligibility", () => {
-  it("exposes at least 30 products without anything priced below £200", () => {
+  it("exposes at least 30 products without anything below the configured minimum", () => {
     const products = getActiveProducts();
 
     expect(products.length).toBeGreaterThanOrEqual(30);

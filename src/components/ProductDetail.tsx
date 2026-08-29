@@ -194,7 +194,7 @@ export default function ProductDetail({
             </div>
           </div>
           <div className="promise-list">
-            <span>
+            <span className={availability?.inStock ? "is-success" : "is-warning"}>
               <CheckCircle2 size={18} />
               {availability?.inStock
                 ? "In stock"

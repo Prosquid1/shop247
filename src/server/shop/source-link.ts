@@ -6,6 +6,7 @@ import {
   extractJson,
   findNearestBranch,
   getGeminiClient,
+  buildCandidateFallbackOrder,
   resolveDirectRetailerLink,
   searchGoogleShoppingByQuery,
   slugify,
@@ -19,6 +20,17 @@ const SOURCE_TOKEN_TTL_MS = 30 * 60 * 1000;
 const DEFAULT_PACKAGE_CATEGORY_ID = "7e100416-a6c1-4df4-a63e-7731afa78b94";
 
 const imageAssetSchema = z.union([z.string().url(), z.string().regex(/^\/.+/)]);
+
+const sourcedRetailerCandidateSchema = z.object({
+  retailerName: z.string().min(1),
+  retailerProductId: z.string().min(1),
+  productUrl: z.string().url(),
+  evidence: z.string().optional(),
+  pricePence: z.number().int().min(MIN_PRODUCT_PRICE_PENCE),
+  image: imageAssetSchema.optional(),
+  ratingAverage: z.number().min(0).max(5).optional(),
+  ratingCount: z.number().int().nonnegative().optional(),
+});
 
 const sourcedProductPayloadSchema = z.object({
   id: z.string().min(1),
@@ -42,6 +54,7 @@ const sourcedProductPayloadSchema = z.object({
     submittedUrl: z.string().url(),
     evidence: z.string().optional(),
   }),
+  fallbackSources: z.array(sourcedRetailerCandidateSchema).optional(),
   issuedAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
 });
@@ -58,6 +71,7 @@ type ProductPageSnapshot = {
 type GeminiSourceVerdict = {
   found: boolean;
   candidateIndex?: number;
+  alternativeCandidateIndexes?: number[];
   name?: string;
   summary?: string;
   category?: string;
@@ -181,7 +195,7 @@ function buildSourcingPrompt(
   const listing = candidates
     .map(
       (candidate, index) =>
-        `${index}. "${candidate.title}" — ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google marked available in shop" : "known physical-store retailer"})`,
+        `${index}. "${candidate.title}" — ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google Shopping includes an in-shop hint" : "no in-shop hint from Google Shopping"})`,
     )
     .join("\n");
 
@@ -198,7 +212,10 @@ ${listing}
 Rules:
 - Select the candidate that best matches the pasted product.
 - It must be a real product, sold new, priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
-- The retailer must sell through physical stores because Send247 has to send a courier to buy and collect the item in person.
+- You, not the Google Shopping in-shop hint, must decide whether the retailer is suitable for physical pickup.
+- Only accept retailers that operate physical stores where Send247 could realistically send a courier to walk in, pay, and collect the item.
+- Reject online-only retailers, marketplaces, private sellers, dropshippers, or retailers without a realistic UK physical-store pickup route.
+- Add alternativeCandidateIndexes only for other candidates that are the same product and also physical-pickup suitable.
 - Do not invent any price, URL, retailer, or stock status.
 - If none match, return found false.
 
@@ -206,6 +223,7 @@ Return exactly this JSON:
 {
   "found": true,
   "candidateIndex": 0,
+  "alternativeCandidateIndexes": [1, 2],
   "name": "Clean customer-facing product name",
   "summary": "Short customer-facing reason this is a good same-day item",
   "category": "Short category",
@@ -244,6 +262,37 @@ function normalizePackageSize(value: unknown): Product["packageSize"] {
 
 function deliveryFeePence(packageSize: Product["packageSize"]) {
   return { s: 600, m: 700, l: 900, xl: 1200 }[packageSize];
+}
+
+type SourcedRetailerCandidate = z.infer<typeof sourcedRetailerCandidateSchema>;
+
+function sourcedCandidateFromShoppingCandidate(
+  candidate: ShoppingCandidate,
+  productUrl: string,
+  evidence?: string,
+): SourcedRetailerCandidate {
+  return {
+    retailerName: candidate.source,
+    retailerProductId: slugify(`${candidate.source}-${candidate.title}`),
+    productUrl,
+    evidence,
+    pricePence: candidate.pricePence,
+    image: candidate.imageUrl,
+    ratingAverage: candidate.ratingAverage,
+    ratingCount: candidate.ratingCount,
+  };
+}
+
+function dedupeSourcedCandidates(candidates: SourcedRetailerCandidate[]) {
+  const seen = new Set<string>();
+
+  return candidates.filter((candidate) => {
+    const key = `${candidate.retailerName.toLowerCase()}|${candidate.productUrl}`;
+    if (seen.has(key)) return false;
+
+    seen.add(key);
+    return true;
+  });
 }
 
 export function createSourceProductToken(product: SourcedProductPayload) {
@@ -294,22 +343,36 @@ export async function sourceProductFromLink(productLink: string) {
 
   if (!candidates.length) {
     throw new Error(
-      "We could not find a matching in-store pickup Google Shopping item over £200.",
+      "We could not find a matching Google Shopping item.",
     );
   }
 
   const verdict = await askGeminiToSource(page, candidates);
-  const chosen =
-    verdict.found && typeof verdict.candidateIndex === "number"
-      ? candidates[verdict.candidateIndex]
-      : undefined;
+  const candidateOrder = verdict.found
+    ? buildCandidateFallbackOrder(
+        candidates,
+        verdict.candidateIndex,
+        verdict.alternativeCandidateIndexes,
+      )
+    : [];
+  const chosen = candidateOrder[0];
 
   if (!chosen || !meetsMinimumProductPrice(chosen.pricePence)) {
     throw new Error("We could not confidently source this product right now.");
   }
 
   const now = new Date();
-  const directProductUrl = await resolveDirectRetailerLink(chosen);
+  const candidateSources = await Promise.all(
+    candidateOrder.map(async (candidate, index) =>
+      sourcedCandidateFromShoppingCandidate(
+        candidate,
+        await resolveDirectRetailerLink(candidate),
+        index === 0 ? verdict.evidence : undefined,
+      ),
+    ),
+  );
+  const [primarySource, ...fallbackSources] =
+    dedupeSourcedCandidates(candidateSources);
   const packageSize = normalizePackageSize(verdict.packageSize);
   const name = (verdict.name || chosen.title).slice(0, 120);
   const slug = `sourced-${slugify(`${name}-${chosen.source}`)}-${crypto
@@ -334,12 +397,13 @@ export async function sourceProductFromLink(productLink: string) {
     packageSize,
     packageCategoryId: DEFAULT_PACKAGE_CATEGORY_ID,
     source: {
-      retailerName: chosen.source,
-      retailerProductId: slugify(`${chosen.source}-${chosen.title}`),
-      productUrl: directProductUrl,
+      retailerName: primarySource.retailerName,
+      retailerProductId: primarySource.retailerProductId,
+      productUrl: primarySource.productUrl,
       submittedUrl: submittedUrl.toString(),
-      evidence: verdict.evidence,
+      evidence: primarySource.evidence,
     },
+    fallbackSources: fallbackSources.slice(0, 4),
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + SOURCE_TOKEN_TTL_MS).toISOString(),
   };
@@ -373,10 +437,47 @@ export async function checkSourceProductAvailability(
     return null;
   }
 
-  const branch =
-    postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true"
-      ? await findNearestBranch(product.source.retailerName, postcode)
-      : undefined;
+  const primarySource: SourcedRetailerCandidate = {
+    retailerName: product.source.retailerName,
+    retailerProductId: product.source.retailerProductId,
+    productUrl: product.source.productUrl,
+    evidence: product.source.evidence,
+    pricePence: product.defaultPricePence,
+    image: product.image,
+    ratingAverage: product.ratingAverage,
+    ratingCount: product.ratingCount,
+  };
+  const pickupSources = dedupeSourcedCandidates([
+    primarySource,
+    ...(product.fallbackSources || []),
+  ]);
+  let selectedSource: SourcedRetailerCandidate | undefined =
+    pickupSources[0] || primarySource;
+  let branch: Awaited<ReturnType<typeof findNearestBranch>> | undefined;
+
+  if (postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true") {
+    selectedSource = undefined;
+
+    for (const pickupSource of pickupSources) {
+      try {
+        branch = await findNearestBranch(pickupSource.retailerName, postcode);
+        selectedSource = pickupSource;
+        break;
+      } catch {
+        // Keep trying validated same-product retailers until a branch is found.
+      }
+    }
+
+    if (!selectedSource) {
+      throw new Error(
+        "We could not find a physical pickup branch for this sourced item near your delivery postcode.",
+      );
+    }
+  }
+
+  if (!selectedSource) {
+    throw new Error("We could not source this item right now.");
+  }
 
   return {
     product: {
@@ -386,35 +487,35 @@ export async function checkSourceProductAvailability(
       category: product.category,
       summary: product.summary,
       description: product.description,
-      image: product.image,
-      ratingAverage: product.ratingAverage,
-      ratingCount: product.ratingCount,
+      image: selectedSource.image || product.image,
+      ratingAverage: selectedSource.ratingAverage,
+      ratingCount: selectedSource.ratingCount,
       lastPulledAt: product.lastPulledAt,
-      defaultPricePence: product.defaultPricePence,
+      defaultPricePence: selectedSource.pricePence,
       packageSize: product.packageSize,
       packageCategoryId: product.packageCategoryId,
       sourceToken,
-      sourceLabel: product.source.retailerName,
+      sourceLabel: selectedSource.retailerName,
     },
     availability: {
       inStock: true,
-      pricePence: product.defaultPricePence,
+      pricePence: selectedSource.pricePence,
       deliveryFeePence: product.deliveryFeePence,
-      totalPence: product.defaultPricePence + product.deliveryFeePence,
+      totalPence: selectedSource.pricePence + product.deliveryFeePence,
       deliveryPromise: "Delivered in 2 hours" as const,
       checkedAt: new Date().toISOString(),
       expiresAt: product.expiresAt,
       lastPulledAt: product.lastPulledAt,
     },
     privateSource: {
-      storeId: slugify(product.source.retailerName) || "sourced-link",
+      storeId: slugify(selectedSource.retailerName) || "sourced-link",
       branchId:
-        slugify(`${product.source.retailerName}-${branch?.postcode || "london"}`) ||
+        slugify(`${selectedSource.retailerName}-${branch?.postcode || "london"}`) ||
         "sourced-link-london",
-      retailerProductId: product.source.retailerProductId,
-      productUrl: product.source.productUrl,
-      retailerName: product.source.retailerName,
-      evidence: product.source.evidence,
+      retailerProductId: selectedSource.retailerProductId,
+      productUrl: selectedSource.productUrl,
+      retailerName: selectedSource.retailerName,
+      evidence: selectedSource.evidence,
       branch,
     },
   };

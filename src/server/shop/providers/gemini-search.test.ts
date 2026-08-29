@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  buildCandidateFallbackOrder,
   isKnownInStoreRetailer,
   isKnownOnlineOnlyRetailer,
   isPickupCapableShoppingCandidate,
@@ -61,5 +62,18 @@ describe("Google Shopping pickup eligibility", () => {
     expect(isPickupCapableShoppingCandidate(candidate("Dropship Direct", true))).toBe(
       false,
     );
+  });
+
+  it("orders the selected candidate before validated fallback candidates", () => {
+    const candidates = [
+      candidate("Argos"),
+      candidate("Currys"),
+      candidate("John Lewis"),
+    ];
+
+    expect(buildCandidateFallbackOrder(candidates, 1, [2, 1, 10, "0"])).toEqual([
+      candidates[1],
+      candidates[2],
+    ]);
   });
 });

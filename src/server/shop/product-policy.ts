@@ -1,4 +1,4 @@
-export const MIN_PRODUCT_PRICE_PENCE = 20_000;
+export const MIN_PRODUCT_PRICE_PENCE = 0;
 
 export function meetsMinimumProductPrice(pricePence: number) {
   return (

@@ -108,6 +108,7 @@ type AddressOption = {
 };
 
 type SortMode = "featured" | "price-low" | "price-high";
+type FeedbackTone = "success" | "warning" | "danger" | "info";
 
 function isLikelyUkPostcode(value: string) {
   return /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(value.trim());
@@ -184,14 +185,19 @@ export default function Storefront({ products }: { products: Product[] }) {
   const [productLink, setProductLink] = useState("");
   const [sourcedProduct, setSourcedProduct] = useState<Product | null>(null);
   const [sourceMessage, setSourceMessage] = useState<string | null>(null);
+  const [sourceMessageTone, setSourceMessageTone] =
+    useState<FeedbackTone>("info");
   const [isSourcingProduct, setIsSourcingProduct] = useState(false);
   const [postcode, setPostcode] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [messageTone, setMessageTone] = useState<FeedbackTone>("info");
   const [addressOptions, setAddressOptions] = useState<AddressOption[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [selectedAddress, setSelectedAddress] =
     useState<SelectedDeliveryAddress | null>(null);
+  const [addressLookupTone, setAddressLookupTone] =
+    useState<FeedbackTone>("info");
   const [addressLookupMessage, setAddressLookupMessage] = useState<string | null>(
     null,
   );
@@ -402,9 +408,10 @@ export default function Storefront({ products }: { products: Product[] }) {
     }
 
     if (checkoutStatus === "cancelled") {
-      queueMicrotask(() =>
-        setMessage("Checkout was cancelled. Your basket is still here."),
-      );
+      queueMicrotask(() => {
+        setMessageTone("warning");
+        setMessage("Checkout was cancelled. Your basket is still here.");
+      });
       window.history.replaceState(null, "", "/");
     }
   }, []);
@@ -459,11 +466,13 @@ export default function Storefront({ products }: { products: Product[] }) {
             updatedBasket.some((item) => item.availability?.inStock === false)
           ) {
             setQuote(null);
+            setMessageTone("danger");
             setMessage("One of your basket items is no longer in stock.");
           }
         })
         .catch(() => {
           if (isActive) {
+            setMessageTone("danger");
             setMessage("We could not refresh stock for your basket.");
           }
         });
@@ -528,6 +537,7 @@ export default function Storefront({ products }: { products: Product[] }) {
     setMessage(null);
     setCheckoutAttemptId(createCheckoutAttemptId());
     setAddressOptions([]);
+    setAddressLookupTone("warning");
     setAddressLookupMessage(
       value.trim() && !isLikelyUkPostcode(value)
         ? "Enter a valid UK postcode to choose an address."
@@ -604,11 +614,12 @@ export default function Storefront({ products }: { products: Product[] }) {
 
         if (!isActive) return;
 
-        if (!response.ok) {
-          setQuote(null);
-          setMessage(
-            data?.error || "One of these items needs a fresh stock check.",
-          );
+      if (!response.ok) {
+        setQuote(null);
+        setMessageTone("danger");
+        setMessage(
+          data?.error || "One of these items needs a fresh stock check.",
+        );
           return;
         }
 
@@ -629,6 +640,7 @@ export default function Storefront({ products }: { products: Product[] }) {
 
     let isActive = true;
     const timer = window.setTimeout(async () => {
+      setAddressLookupTone("warning");
       setAddressLookupMessage("Finding delivery addresses...");
 
       const response = await fetch(
@@ -641,6 +653,7 @@ export default function Storefront({ products }: { products: Product[] }) {
 
       if (!response.ok || !Array.isArray(data?.data) || !data.data.length) {
         setAddressOptions([]);
+        setAddressLookupTone("danger");
         setAddressLookupMessage(
           data?.error || "No addresses found for this postcode.",
         );
@@ -648,6 +661,7 @@ export default function Storefront({ products }: { products: Product[] }) {
       }
 
       setAddressOptions(data.data as AddressOption[]);
+      setAddressLookupTone("success");
       setAddressLookupMessage("Select the delivery address for this order.");
     }, 350);
 
@@ -669,6 +683,7 @@ export default function Storefront({ products }: { products: Product[] }) {
       !selectedAddress ||
       !postcode.trim()
     ) {
+      setMessageTone("warning");
       setMessage("Add your contact details and choose a delivery address.");
       return;
     }
@@ -706,6 +721,7 @@ export default function Storefront({ products }: { products: Product[] }) {
       const data = await response.json().catch(() => null);
 
       if (!response.ok) {
+        setMessageTone("danger");
         setMessage(
           data?.error || "We could not start checkout. Please try again.",
         );
@@ -717,6 +733,7 @@ export default function Storefront({ products }: { products: Product[] }) {
         return;
       }
 
+      setMessageTone("danger");
       setMessage("Stripe did not return a checkout URL. Please try again.");
     });
   }
@@ -725,11 +742,13 @@ export default function Storefront({ products }: { products: Product[] }) {
     event.preventDefault();
 
     if (!productLink.trim()) {
+      setSourceMessageTone("warning");
       setSourceMessage("Paste a product link first.");
       return;
     }
 
     setIsSourcingProduct(true);
+    setSourceMessageTone("warning");
     setSourceMessage("Searching Google Shopping and validating the best match...");
     setSourcedProduct(null);
 
@@ -747,6 +766,7 @@ export default function Storefront({ products }: { products: Product[] }) {
       setIsSourcingProduct(false);
 
       if (!response.ok || !data || !("product" in data)) {
+        setSourceMessageTone("danger");
         setSourceMessage(
           data && "error" in data && data.error
             ? data.error
@@ -756,11 +776,13 @@ export default function Storefront({ products }: { products: Product[] }) {
       }
 
       setSourcedProduct(data.product);
+      setSourceMessageTone("success");
       setSourceMessage(
         "Found a matching item. Add it to your basket to price delivery.",
       );
     } catch {
       setIsSourcingProduct(false);
+      setSourceMessageTone("danger");
       setSourceMessage("We could not source that product right now.");
     }
   }
@@ -833,7 +855,9 @@ export default function Storefront({ products }: { products: Product[] }) {
             </button>
           </form>
           {sourceMessage ? (
-            <p className="source-link-message">{sourceMessage}</p>
+            <p className={`source-link-message is-${sourceMessageTone}`}>
+              {sourceMessage}
+            </p>
           ) : null}
           {sourcedProduct ? (
             <motion.article
@@ -983,7 +1007,13 @@ export default function Storefront({ products }: { products: Product[] }) {
                     <p>{product.summary}</p>
                     <ProductRating product={product} />
                     <div className="product-card-footer">
-                      <span className="stock-pill">
+                      <span
+                        className={`stock-pill ${
+                          product.availability?.inStock
+                            ? "is-success"
+                            : "is-warning"
+                        }`}
+                      >
                         {product.availability?.inStock
                           ? "In stock"
                           : "Live check"}
@@ -1153,7 +1183,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                   </label>
 
                   {!quote && postcode.trim() ? (
-                    <p className="drawer-helper">
+                    <p className={`drawer-helper is-${addressLookupTone}`}>
                       {isPending
                         ? "Checking live price and availability..."
                         : "Your delivery total will appear here automatically."}
@@ -1283,7 +1313,11 @@ export default function Storefront({ products }: { products: Product[] }) {
                     </>
                   )}
 
-                  {message && <p className="drawer-message">{message}</p>}
+                  {message && (
+                    <p className={`drawer-message is-${messageTone}`}>
+                      {message}
+                    </p>
+                  )}
 
                   <button
                     type="button"
