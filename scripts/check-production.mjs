@@ -8,7 +8,6 @@ const required = [
   "SERPAPI_API_KEY",
   "GEMINI_API_KEY",
   "SEND247_BOT_API_URL",
-  "SEND247_PUBLIC_API_KEY",
 ];
 
 const missing = required.filter((name) => !process.env[name]);

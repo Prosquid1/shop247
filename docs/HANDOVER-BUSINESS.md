@@ -22,8 +22,11 @@ When a customer pastes a link, the system:
 - If the retailer **blocks us** (some sites do, e.g. Argos) or the link has no product name, it uses **Google search (via AI)** to identify the exact product anyway.
 - Searches Google Shopping for that product across real retailers.
 - Uses AI to confirm it's the **same product, new, from a shop we can physically collect from**.
+- If the pasted shop **is** a walk-in retailer we can use, we source from **that** shop (an Argos link stays with Argos).
 - If the pasted shop is **online-only** (e.g. PlayStation Direct), it finds a **walk-in alternative** for the same product (e.g. Smyths, Currys, Argos).
 - For **specialist shops** not in our main list (e.g. African/Caribbean grocers), it checks **Google Maps** to confirm the retailer really has a London store before accepting it.
+
+The product page shows a clean name, a short description, **real product specs** (e.g. size, weight, capacity), and the price. Customer-facing text never names the shop it's bought from — the sourcing shop is operational detail.
 
 If none of that yields a genuine walk-in option, the customer gets a **clear, specific reason** (e.g. "only sold refurbished", "only from online-only retailers", "couldn't identify the product from the link") instead of a vague failure.
 

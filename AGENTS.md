@@ -18,7 +18,9 @@ Full detail: [docs/HANDOVER-TECH.md](docs/HANDOVER-TECH.md) (engineers + full en
 
 **Two product paths**
 1. Catalogue — `src/server/shop/catalog/catalog.json`; availability via `manual`/`http-json` adapters or Gemini inventory (`SHOP_AI_INVENTORY_ENABLED`).
-2. Link-sourced — `src/server/shop/source-link.ts`. Pipeline: read page → if blocked/opaque, **Gemini + Google Search grounding** identifies the product (retries once) → **Google Shopping** candidates → **Gemini** validates same-product + pickup → **online-only fallback** (pickup-biased re-search) → **Maps-verified fallback** (accept specialist walk-in retailers Google Maps confirms have a real London branch, strict brand match). Emits a signed 30-min `sourceToken` (primary + ≤4 fallback retailers). Sourced items aren't in the catalogue; the client stores them in `localStorage` (`src/lib/shop/sourced.ts`) so `/shop/sourced/[slug]` can render a detail page.
+2. Link-sourced — `src/server/shop/source-link.ts`. Pipeline: read page (extract title/`siteName`/description) → if blocked/opaque, **Gemini + Google Search grounding** identifies the product (retries once) → **Google Shopping** candidates → **Gemini** validates same-product + pickup → **online-only fallback** (pickup-biased re-search) → **Maps-verified fallback** (accept specialist walk-in retailers Google Maps confirms have a real London branch, strict brand match). `preferSubmittedRetailerCandidate` then promotes the **pasted retailer** to primary if it's itself a valid same-product walk-in candidate (so an Argos link sources from Argos, not a default like Smyths). Emits a signed 30-min `sourceToken` (primary + ≤4 fallback retailers) plus real product `specs`. Sourced items aren't in the catalogue; the client stores them in `localStorage` (`src/lib/shop/sourced.ts`) so `/shop/sourced/[slug]` can render a detail page (with a Specifications table).
+
+**Customer-facing copy** (`source-link.ts`): the name/summary/description are stripped of any retailer/seller name (`stripRetailerMentions`, and Gemini is told not to name shops) so the blurb never contradicts or leaks the pickup store; the displayed `sourceLabel` is tidied (`tidyRetailerName` — drops "online", domain suffixes, "- X Seller"), while the **raw** retailer name is kept for Maps branch lookups.
 
 **Quote → checkout:** `/api/shop/quote` re-checks stock/price, resolves the branch as sender, gets Send247 delivery price, signs a 2-min quote → `/api/shop/checkout` re-verifies then creates a Stripe session. Tokens are HMAC-signed (`security.ts`): quote uses `SHOP_QUOTE_SIGNING_SECRET`, sourced uses `SHOP_SOURCE_SIGNING_SECRET`.
 
@@ -28,6 +30,7 @@ Full detail: [docs/HANDOVER-TECH.md](docs/HANDOVER-TECH.md) (engineers + full en
 - Never trust client-supplied prices; the built-in rate limiter is per-instance (add edge rate limiting).
 - Dev bypasses (never in prod): `SHOP_SKIP_AVAILABILITY_CHECK`, `SHOP_SKIP_VERIFICATION`.
 - `GEMINI_MODEL` defaults to `gemini-3.6-flash`; Gemini key needs **Google Search grounding** enabled.
+- Prod deploy requires (via `scripts/check-production.mjs`): `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `SHOP_QUOTE_SIGNING_SECRET`, `STRIPE_SECRET_KEY`, `SERPAPI_API_KEY`, `GEMINI_API_KEY`, `SEND247_BOT_API_URL`. `SEND247_PUBLIC_API_KEY` is optional (sent as `x-clickdrop-api-key` only when set).
 
 **Commands:** `npm run dev | test | typecheck | lint | build | db:migrate | check:production | catalog:generate`. Run `typecheck` + `test` before committing.
 

@@ -72,6 +72,7 @@ export type SourcedProductPayload = z.infer<typeof sourcedProductPayloadSchema>;
 type ProductPageSnapshot = {
   submittedUrl: string;
   title: string;
+  siteName?: string;
   description?: string;
   image?: string;
   // false when the retailer blocked our fetch (e.g. 403) and the title was
@@ -151,6 +152,81 @@ function tidyRetailerName(name: string) {
 
 function pastedBrandFromUrl(url: URL) {
   return url.hostname.replace(/^www\./, "").split(".")[0] || "";
+}
+
+function normalizeRetailerForPreference(value: string) {
+  return tidyRetailerName(value)
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function retailerPreferenceKeys(page: ProductPageSnapshot, submittedUrl: URL) {
+  return [page.siteName, pastedBrandFromUrl(submittedUrl)]
+    .map((value) => normalizeRetailerForPreference(value || ""))
+    .filter((value) => value.length >= 3);
+}
+
+function candidateMatchesSubmittedRetailer(
+  candidate: ShoppingCandidate,
+  page: ProductPageSnapshot,
+  submittedUrl: URL,
+) {
+  const source = normalizeRetailerForPreference(candidate.source);
+  const keys = retailerPreferenceKeys(page, submittedUrl);
+
+  return keys.some((key) => source === key || source.includes(key) || key.includes(source));
+}
+
+function productIdentityTokens(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter(
+      (word) =>
+        word.length >= 3 &&
+        !GENERIC_QUERY_WORDS.has(word) &&
+        !["fresh", "frozen", "delivery", "online", "shop", "store"].includes(word),
+    );
+}
+
+function looksLikeSameSubmittedProduct(
+  candidate: ShoppingCandidate,
+  page: ProductPageSnapshot,
+) {
+  const pageTokens = new Set(productIdentityTokens(`${page.title} ${page.description || ""}`));
+  if (!pageTokens.size) return false;
+
+  const candidateTokens = new Set(productIdentityTokens(candidate.title));
+  const overlap = Array.from(pageTokens).filter((token) => candidateTokens.has(token));
+
+  return overlap.length >= Math.min(2, pageTokens.size);
+}
+
+function preferSubmittedRetailerCandidate(
+  candidateOrder: ShoppingCandidate[],
+  candidates: ShoppingCandidate[],
+  page: ProductPageSnapshot,
+  submittedUrl: URL,
+) {
+  if (!page.readable) return candidateOrder;
+
+  const preferred = candidates.find(
+    (candidate) =>
+      meetsMinimumProductPrice(candidate.pricePence) &&
+      candidateMatchesSubmittedRetailer(candidate, page, submittedUrl) &&
+      looksLikeSameSubmittedProduct(candidate, page),
+  );
+
+  if (!preferred) return candidateOrder;
+
+  return [
+    preferred,
+    ...candidateOrder.filter((candidate) => candidate.productUrl !== preferred.productUrl),
+  ];
 }
 
 // Strip any mention of the retailer(s) from customer-facing copy so the blurb
@@ -342,6 +418,10 @@ async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
   }
 
   const title = getTitle(html);
+  const siteName =
+    getMetaContent(html, "og:site_name") ||
+    getMetaContent(html, "application-name") ||
+    getMetaContent(html, "apple-mobile-web-app-title");
   const description =
     getMetaContent(html, "description") ||
     getMetaContent(html, "og:description") ||
@@ -352,6 +432,7 @@ async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
   return {
     submittedUrl: url.toString(),
     title: decodeHtml(title || fallbackTitleFromUrl(url)).slice(0, 180),
+    siteName: siteName ? decodeHtml(siteName).slice(0, 80) : undefined,
     description: description ? decodeHtml(description).slice(0, 240) : undefined,
     image: normalizeHttpsUrl(image),
     readable: Boolean(title),
@@ -383,6 +464,7 @@ function buildSourcingPrompt(
 
 The customer pasted this product link:
 - URL: ${page.submittedUrl}
+- Page site: ${page.siteName || "Not available"}
 - Page title: ${page.title}
 - Page description: ${page.description || "Not available"}
 
@@ -391,6 +473,7 @@ ${listing}
 
 Rules:
 - Select the candidate that best matches the pasted product (correct model and variant).
+- If the pasted page's retailer/site appears as a genuine same-product Google Shopping candidate, prefer that candidate over other equivalent sellers.
 - It must be a real product, sold new, priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
 ${pickupRules}
 - Do NOT mention any shop, retailer, website, or seller in "name" or "summary" (the product's own brand is fine). These are customer-facing and must not name where it is bought.
@@ -584,7 +667,12 @@ export async function sourceProductFromLink(productLink: string) {
   }
 
   let verdict = best.verdict;
-  let candidateOrder = best.candidateOrder;
+  let candidateOrder = preferSubmittedRetailerCandidate(
+    best.candidateOrder,
+    best.candidates,
+    page,
+    submittedUrl,
+  );
   let chosen = candidateOrder[0];
 
   // Maps-verified pickup fallback. Mainstream-retailer heuristics miss

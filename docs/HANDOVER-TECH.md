@@ -63,9 +63,12 @@ Customer pastes a URL. Stages, in order:
 4. **Gemini validation** (`askGeminiToSource`): picks the same-product candidate and judges physical-pickup suitability.
 5. **Online-only fallback** (`SHOP_PICKUP_FALLBACK_SEARCH`): if only online-only sellers matched (e.g. a PlayStation Direct link), re-search biased toward pickup retailers (Argos/John Lewis/Currys/Smyths/GAME) for the **same** product and re-validate.
 6. **Maps-verified fallback** (`SHOP_MAPS_PICKUP_VERIFICATION`): for specialist retailers not on the allowlist (e.g. African/Caribbean grocers), Gemini selects same-product listings *without* the store judgement, then **Google Maps** confirms the retailer has a real London branch (`retailerHasLondonPresence`, strict brand-name match — no blind first-result fallback).
-7. If nothing qualifies → the most specific reason (refurbished / only-online / couldn't-identify).
+7. **Prefer the pasted retailer** (`preferSubmittedRetailerCandidate`): if the page was readable and the retailer the customer actually pasted (matched via `og:site_name` + hostname brand) is itself a valid same-product candidate at a valid price, it's promoted to primary — so an Argos link sources from Argos rather than defaulting to e.g. Smyths.
+8. If nothing qualifies → the most specific reason (refurbished / only-online / couldn't-identify).
 
-The result is a signed, 30-minute **sourceToken** carrying the primary retailer + up to 4 `fallbackSources`. Sourced products are **not** in the catalogue; the client remembers them in `localStorage` (`src/lib/shop/sourced.ts`) so `/shop/sourced/[slug]` can render a detail page.
+The result is a signed, 30-minute **sourceToken** carrying the primary retailer + up to 4 `fallbackSources`, plus real product **`specs`** (Gemini returns up to 5 specs stated on the page/listings; no guessing). Sourced products are **not** in the catalogue; the client remembers them in `localStorage` (`src/lib/shop/sourced.ts`) so `/shop/sourced/[slug]` can render a detail page (with a Specifications table).
+
+**Customer-facing copy:** the product name/summary/description are run through `stripRetailerMentions` (and Gemini is instructed not to name shops) so no retailer name appears in customer text — it never contradicts or leaks the pickup store. The displayed `sourceLabel` is tidied by `tidyRetailerName` (drops "online", domain suffixes, "- X Seller" tails); the **raw** retailer name is kept in the token for Maps branch lookups.
 
 ### Checkout for sourced items
 `checkSourceProductAvailability(token, postcode)` iterates primary→fallback retailers and takes the first whose `findNearestBranch` (Google Maps near the customer) succeeds; that branch becomes the Send247 pickup/sender address. Selection is by match order + branch findability — **not** price or distance (see Deferred work).
@@ -85,6 +88,8 @@ Tokens are signed with HMAC-SHA256 (`security.ts`). Sourced-product tokens use `
 ## 5. Environment variables
 
 `cp .env.example .env.local`. `npm run check:production` fails while values are placeholders.
+
+**Required for a production deploy** (enforced by `scripts/check-production.mjs`): `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `SHOP_QUOTE_SIGNING_SECRET`, `STRIPE_SECRET_KEY`, `SERPAPI_API_KEY`, `GEMINI_API_KEY`, `SEND247_BOT_API_URL`. Everything else is optional or has a default. `SEND247_PUBLIC_API_KEY` is optional (sent as `x-clickdrop-api-key` only when set).
 
 ### Core / platform
 | Var | Meaning |
@@ -174,7 +179,7 @@ npm run catalog:generate  # regenerate catalog.json
 
 ## 8. Known limitations & deferred work
 - **Live stock isn't guaranteed.** Google Shopping/Maps confirm a retailer + branch exist and listed the item; they don't prove the branch has it in hand right now. The courier confirms at pickup.
-- **Sourced-retailer selection ignores price/distance.** It takes Gemini's top match, then branch findability. A cheaper valid pickup retailer (e.g. Currys vs Smyths for a PS5 Pro) is kept only as a fallback.
+- **Sourced-retailer selection ignores price/distance.** It prefers the pasted retailer when valid, else Gemini's top match, then branch findability — never lowest price or nearest branch. A cheaper valid pickup retailer (e.g. Currys vs Smyths for a PS5 Pro) is kept only as a fallback.
 - **Deferred (agreed with owner):**
   1. Show pickup alternatives and let the customer choose (toggleable).
   2. Nearest-branch-first constrained to complete the order within **2h45m** — blocked because the Send247 pricing API returns no ETA; enforcement approach (distance proxy / time estimate / real routing API) undecided.
