@@ -1,6 +1,6 @@
 import type { Product, ProductSource, Store } from "../catalog/schema";
 
-export type StoreAdapter = "manual" | "http-json" | "anthropic";
+export type StoreAdapter = "manual" | "http-json";
 
 export type AvailabilityResult = {
   productId: string;
@@ -11,6 +11,7 @@ export type AvailabilityResult = {
   deliveryPromise: "Delivered in 2 hours";
   checkedAt: string;
   expiresAt: string;
+  lastPulledAt?: string;
   privateSource: {
     storeId: string;
     branchId: string;

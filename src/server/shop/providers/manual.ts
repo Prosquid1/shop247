@@ -26,6 +26,7 @@ export const manualAvailabilityProvider: AvailabilityProvider = {
       deliveryPromise: "Delivered in 2 hours",
       checkedAt: now.toISOString(),
       expiresAt: expiresAt.toISOString(),
+      lastPulledAt: now.toISOString(),
       privateSource: {
         storeId: store.id,
         branchId,

@@ -11,6 +11,7 @@ import {
   RotateCcw,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Truck,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,9 @@ type ProductDetailProps = {
     summary: string;
     description: string;
     image: string;
+    ratingAverage?: number;
+    ratingCount?: number;
+    lastPulledAt?: string;
     defaultPricePence: number;
   };
   availability?: {
@@ -37,6 +41,24 @@ type ProductDetailProps = {
   };
 };
 
+type StoredBasketEntry =
+  | number
+  | {
+      quantity?: number;
+      product?: unknown;
+    };
+
+function formatRatingCount(count: number) {
+  if (count >= 1000) {
+    const compact = count / 1000;
+    const formatted =
+      Number.isInteger(compact) ? compact.toFixed(0) : compact.toFixed(1);
+    return `${formatted}k`;
+  }
+
+  return count.toString();
+}
+
 export default function ProductDetail({
   product,
   availability,
@@ -46,19 +68,26 @@ export default function ProductDetail({
 
   function addFromDetail() {
     const savedBasket = window.localStorage.getItem("send247-store-basket");
-    let basketQuantities: Record<string, number> = {};
+    let basketQuantities: Record<string, StoredBasketEntry> = {};
 
     try {
       basketQuantities = savedBasket
-        ? (JSON.parse(savedBasket) as Record<string, number>)
+        ? (JSON.parse(savedBasket) as Record<string, StoredBasketEntry>)
         : {};
     } catch {
       basketQuantities = {};
     }
 
+    const currentEntry = basketQuantities[product.slug];
+    const currentQuantity =
+      typeof currentEntry === "number"
+        ? currentEntry
+        : Number(currentEntry?.quantity);
+
     basketQuantities[product.slug] = Math.min(
       10,
-      Math.max(0, basketQuantities[product.slug] || 0) + quantity,
+      Math.max(0, Number.isFinite(currentQuantity) ? currentQuantity : 0) +
+        quantity,
     );
 
     window.localStorage.setItem(
@@ -114,6 +143,32 @@ export default function ProductDetail({
             </strong>
             <span>{availability?.deliveryPromise || "Delivered in 2 hours"}</span>
           </div>
+          {typeof product.ratingAverage === "number" &&
+          typeof product.ratingCount === "number" &&
+          product.ratingCount > 0 ? (
+            <div
+              className="rating-row detail-rating-row"
+              aria-label={`${product.ratingAverage.toFixed(1)} out of 5 stars from ${product.ratingCount} reviews`}
+            >
+              <span aria-hidden="true">
+                {Array.from({ length: 5 }).map((_, starIndex) => (
+                  <Star
+                    key={starIndex}
+                    size={15}
+                    fill={
+                      starIndex < Math.round(product.ratingAverage!)
+                        ? "currentColor"
+                        : "none"
+                    }
+                  />
+                ))}
+              </span>
+              <small>
+                {product.ratingAverage.toFixed(1)} (
+                {formatRatingCount(product.ratingCount)} reviews)
+              </small>
+            </div>
+          ) : null}
           <div className="detail-quantity-row">
             <span>Quantity</span>
             <div className="quantity-control">

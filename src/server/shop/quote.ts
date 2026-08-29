@@ -4,11 +4,13 @@ import { z } from "zod";
 
 import { checkProductAvailability } from "./availability";
 import { calculateDeliveryFee } from "./pricing";
+import { MIN_PRODUCT_PRICE_PENCE } from "./product-policy";
 import {
   normalizePostcode,
   requireProductionSecret,
   secureEqual,
 } from "./security";
+import { sourceTokenHash } from "./source-link";
 
 const QUOTE_TTL_MS = 2 * 60 * 1000;
 const DELIVERY_PROMISE = "Delivered in 2 hours" as const;
@@ -16,6 +18,17 @@ const DELIVERY_PROMISE = "Delivered in 2 hours" as const;
 const quoteItemSchema = z.object({
   slug: z.string().min(1),
   quantity: z.number().int().positive().max(10),
+  sourceToken: z.string().min(20).optional(),
+});
+
+const quoteAddressSchema = z.object({
+  formattedAddress: z.string().trim().min(3).max(240),
+  postcode: z.string().trim().min(2).max(12),
+  city: z.string().trim().min(1).max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  country: z.string().trim().min(1).max(80).optional(),
+  lat: z.number(),
+  lng: z.number(),
 });
 
 export const quoteRequestSchema = z.object({
@@ -28,6 +41,7 @@ export const quoteRequestSchema = z.object({
       "Duplicate products are not allowed",
     ),
   postcode: z.string().min(2),
+  deliveryAddress: quoteAddressSchema.optional(),
 });
 
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
@@ -42,6 +56,7 @@ export type QuoteSnapshot = {
     productName: string;
     unitPricePence: number;
     lineTotalPence: number;
+    sourceTokenHash?: string;
   }>;
   productTotalPence: number;
   deliveryFeePence: number;
@@ -100,8 +115,9 @@ const quoteSnapshotSchema: z.ZodType<QuoteSnapshot> = z.object({
       quantity: z.number().int().positive(),
       productId: z.string().min(1),
       productName: z.string().min(1),
-      unitPricePence: z.number().int().nonnegative(),
+      unitPricePence: z.number().int().min(MIN_PRODUCT_PRICE_PENCE),
       lineTotalPence: z.number().int().nonnegative(),
+      sourceTokenHash: z.string().optional(),
     }),
   ),
   productTotalPence: z.number().int().nonnegative(),
@@ -114,7 +130,9 @@ const quoteSnapshotSchema: z.ZodType<QuoteSnapshot> = z.object({
 
 export async function createQuote(input: QuoteRequest) {
   const availabilityResults = await Promise.all(
-    input.items.map((item) => checkProductAvailability(item.slug, input.postcode)),
+    input.items.map((item) =>
+      checkProductAvailability(item.slug, input.postcode, item.sourceToken),
+    ),
   );
 
   if (availabilityResults.some((result) => !result?.availability.inStock)) {
@@ -131,6 +149,7 @@ export async function createQuote(input: QuoteRequest) {
       productName: result!.product.name,
       unitPricePence: result!.availability.pricePence,
       lineTotalPence: result!.availability.pricePence * quantity,
+      sourceTokenHash: sourceTokenHash(input.items[index].sourceToken),
     };
   });
 
@@ -142,6 +161,8 @@ export async function createQuote(input: QuoteRequest) {
     availabilityResults as NonNullable<(typeof availabilityResults)[number]>[],
     input.items.map((item) => item.slug),
     input.postcode,
+    input.deliveryAddress,
+    input.items.map((item) => item.quantity),
   );
   const checkedAt = new Date();
   const quote: QuoteSnapshot = {

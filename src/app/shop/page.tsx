@@ -38,6 +38,17 @@ export default function ShopPage() {
           price: (product.defaultPricePence / 100).toFixed(2),
           availability: "https://schema.org/InStock",
         },
+        ...(typeof product.ratingAverage === "number" &&
+        typeof product.ratingCount === "number" &&
+        product.ratingCount > 0
+          ? {
+              aggregateRating: {
+                "@type": "AggregateRating",
+                ratingValue: product.ratingAverage.toFixed(1),
+                reviewCount: product.ratingCount,
+              },
+            }
+          : {}),
       },
     })),
   };

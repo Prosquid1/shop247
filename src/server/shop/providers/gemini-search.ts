@@ -1,0 +1,564 @@
+import { GoogleGenAI } from "@google/genai";
+
+import { resolveLondonAddress } from "../address";
+import type { Product } from "../catalog/schema";
+import {
+  meetsMinimumProductPrice,
+  MIN_PRODUCT_PRICE_PENCE,
+} from "../product-policy";
+import type { AvailabilityResult } from "./types";
+
+export type ShoppingCandidate = {
+  title: string;
+  source: string;
+  pricePence: number;
+  productUrl: string;
+  imageUrl?: string;
+  ratingAverage?: number;
+  ratingCount?: number;
+  inShop: boolean;
+  immersiveToken?: string;
+};
+
+type ValidationResult = {
+  found: boolean;
+  candidateIndex?: number;
+  evidence?: string;
+};
+
+const cache = new Map<
+  string,
+  {
+    lastPulledAt: number;
+    result: AvailabilityResult;
+  }
+>();
+
+const DEFAULT_INVENTORY_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+const RESULT_TTL_MS = 2 * 60 * 1000;
+const DEFAULT_ONLINE_ONLY_RETAILERS = [
+  "amazon",
+  "aliexpress",
+  "ao.com",
+  "appliances direct",
+  "back market",
+  "box.co.uk",
+  "ebay",
+  "etsy",
+  "laptop outlet",
+  "onbuy",
+  "qvc",
+  "shein",
+  "stockx",
+  "temu",
+  "very",
+];
+const DEFAULT_PICKUP_CAPABLE_RETAILERS = [
+  "apple",
+  "argos",
+  "boots",
+  "currys",
+  "decathlon",
+  "dyson",
+  "ee",
+  "fenwick",
+  "frasers",
+  "game",
+  "harrods",
+  "hmv",
+  "house of fraser",
+  "jessops",
+  "john lewis",
+  "lego",
+  "liberty",
+  "o2",
+  "richer sounds",
+  "samsung",
+  "selfridges",
+  "smyths",
+  "three",
+  "vodafone",
+  "waterstones",
+  "wex photo video",
+];
+
+let geminiClient: GoogleGenAI | null = null;
+
+export function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is required for AI inventory search.");
+  }
+
+  if (!geminiClient) {
+    geminiClient = new GoogleGenAI({ apiKey });
+  }
+
+  return geminiClient;
+}
+
+export function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+export function extractJson<T>(text: string): T {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    let depth = 0;
+    let start = -1;
+
+    for (let index = 0; index < cleaned.length; index += 1) {
+      const char = cleaned[index];
+
+      if (char === "{") {
+        if (depth === 0) {
+          start = index;
+        }
+
+        depth += 1;
+      }
+
+      if (char === "}") {
+        depth -= 1;
+
+        if (depth === 0 && start >= 0) {
+          return JSON.parse(cleaned.slice(start, index + 1)) as T;
+        }
+      }
+    }
+  }
+
+  throw new Error("Gemini validation result was not valid JSON.");
+}
+
+function normalizeHttpsUrl(value: unknown) {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizedRetailer(value: string) {
+  return value.toLowerCase().replace(/&/g, "and").replace(/\s+/g, " ").trim();
+}
+
+function configuredRetailers(envKey: string, defaults: string[]) {
+  const configured = process.env[envKey];
+
+  if (!configured) return defaults;
+
+  return configured
+    .split(",")
+    .map((item) => normalizedRetailer(item))
+    .filter(Boolean);
+}
+
+function retailerMatches(source: string, retailers: string[]) {
+  const retailer = normalizedRetailer(source);
+
+  return retailers.some((item) => retailer.includes(normalizedRetailer(item)));
+}
+
+export function isKnownOnlineOnlyRetailer(source: string) {
+  return retailerMatches(
+    source,
+    configuredRetailers(
+      "SHOP_ONLINE_ONLY_RETAILER_BLOCKLIST",
+      DEFAULT_ONLINE_ONLY_RETAILERS,
+    ),
+  );
+}
+
+export function isKnownInStoreRetailer(source: string) {
+  return retailerMatches(
+    source,
+    configuredRetailers(
+      "SHOP_PICKUP_RETAILER_ALLOWLIST",
+      DEFAULT_PICKUP_CAPABLE_RETAILERS,
+    ),
+  );
+}
+
+export function isPickupCapableShoppingCandidate(candidate: ShoppingCandidate) {
+  if (isKnownOnlineOnlyRetailer(candidate.source)) {
+    return false;
+  }
+
+  return candidate.inShop || isKnownInStoreRetailer(candidate.source);
+}
+
+type SerpApiShoppingResult = {
+  title?: string;
+  source?: string;
+  extracted_price?: number;
+  product_link?: string;
+  thumbnail?: string;
+  rating?: number;
+  reviews?: number;
+  extensions?: string[];
+  second_hand_condition?: string;
+  immersive_product_page_token?: string;
+};
+
+type SerpApiShoppingResponse = {
+  shopping_results?: SerpApiShoppingResult[];
+};
+
+function getInventoryRefreshIntervalMs() {
+  const configured = process.env.SHOP_INVENTORY_REFRESH_INTERVAL_MS;
+
+  if (!configured) return DEFAULT_INVENTORY_REFRESH_INTERVAL_MS;
+
+  const interval = Number(configured);
+  if (!Number.isInteger(interval) || interval < 60_000) {
+    throw new Error(
+      "SHOP_INVENTORY_REFRESH_INTERVAL_MS must be an integer of at least 60000.",
+    );
+  }
+
+  return interval;
+}
+
+// Google Shopping is the real source of candidate listings. Gemini is only
+// ever shown this data to validate/rank it — it never searches the web or
+// self-reports a price, URL, or retailer.
+export async function searchGoogleShoppingByQuery(
+  query: string,
+): Promise<ShoppingCandidate[]> {
+  const apiKey = process.env.SERPAPI_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("SERPAPI_API_KEY is required for Google Shopping search.");
+  }
+
+  const params = new URLSearchParams({
+    engine: "google_shopping",
+    q: query,
+    location: process.env.SHOP_TARGET_LOCATION || "London, United Kingdom",
+    google_domain: "google.co.uk",
+    gl: "uk",
+    hl: "en",
+    api_key: apiKey,
+  });
+
+  const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error("Google Shopping search is temporarily unavailable.");
+  }
+
+  const data = (await response.json()) as SerpApiShoppingResponse;
+  const results = data.shopping_results || [];
+
+  return results
+    .filter(
+      (item) =>
+        typeof item.title === "string" &&
+        typeof item.source === "string" &&
+        typeof item.product_link === "string" &&
+        typeof item.extracted_price === "number" &&
+        !item.second_hand_condition,
+    )
+    .map((item) => ({
+      title: item.title!,
+      source: item.source!,
+      pricePence: Math.round(item.extracted_price! * 100),
+      productUrl: item.product_link!,
+      imageUrl: normalizeHttpsUrl(item.thumbnail),
+      ratingAverage:
+        typeof item.rating === "number" && item.rating >= 0 && item.rating <= 5
+          ? item.rating
+          : undefined,
+      ratingCount:
+        Number.isInteger(item.reviews) && item.reviews! >= 0
+          ? item.reviews
+          : undefined,
+      inShop: Boolean(item.extensions?.some((extension) => /in shop/i.test(extension))),
+      immersiveToken: item.immersive_product_page_token,
+    }))
+    .filter((candidate) => meetsMinimumProductPrice(candidate.pricePence))
+    .filter(isPickupCapableShoppingCandidate)
+    .slice(0, 10);
+}
+
+async function searchGoogleShopping(product: Product): Promise<ShoppingCandidate[]> {
+  return searchGoogleShoppingByQuery(product.name);
+}
+
+type SerpApiImmersiveStore = {
+  name?: string;
+  link?: string;
+};
+
+type SerpApiImmersiveResponse = {
+  product_results?: {
+    stores?: SerpApiImmersiveStore[];
+  };
+};
+
+// Best-effort lookup of a direct retailer link for the candidate Gemini picked.
+// The base google_shopping listing only links back to a Google results page,
+// so we resolve the real merchant URL from the same real data, not from AI.
+export async function resolveDirectRetailerLink(candidate: ShoppingCandidate) {
+  const apiKey = process.env.SERPAPI_API_KEY;
+
+  if (!apiKey || !candidate.immersiveToken) {
+    return candidate.productUrl;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      engine: "google_immersive_product",
+      page_token: candidate.immersiveToken,
+      api_key: apiKey,
+    });
+
+    const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+      signal: AbortSignal.timeout(8_000),
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      return candidate.productUrl;
+    }
+
+    const data = (await response.json()) as SerpApiImmersiveResponse;
+    const stores = data.product_results?.stores || [];
+    const matchingStore =
+      stores.find((store) =>
+        store.name?.toLowerCase().includes(candidate.source.toLowerCase()),
+      ) || stores[0];
+
+    return normalizeHttpsUrl(matchingStore?.link) || candidate.productUrl;
+  } catch {
+    return candidate.productUrl;
+  }
+}
+
+type SerpApiMapsResult = {
+  title?: string;
+  address?: string;
+  gps_coordinates?: { latitude?: number; longitude?: number };
+  type?: string;
+  distance?: string;
+};
+
+type SerpApiMapsResponse = {
+  local_results?: SerpApiMapsResult[];
+};
+
+const UK_POSTCODE_PATTERN = /[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i;
+
+function isLikelyRetailerBranch(result: SerpApiMapsResult, retailerName: string) {
+  const title = result.title?.toLowerCase() || "";
+  const retailer = retailerName.toLowerCase();
+
+  if (!title) return false;
+  if (title.includes(retailer)) return true;
+
+  return retailer
+    .split(/\s+/)
+    .filter((word) => word.length > 2)
+    .some((word) => title.includes(word));
+}
+
+// We don't own inventory, so the courier is sent to collect from whichever
+// real branch of the winning retailer is nearest the customer — not a
+// generic fallback address. Uses the same SerpApi account as the shopping
+// search, biased toward the customer's coordinates via `ll`.
+export async function findNearestBranch(retailerName: string, postcode: string) {
+  const apiKey = process.env.SERPAPI_API_KEY;
+  if (!apiKey) {
+    throw new Error("SERPAPI_API_KEY is required to locate a retailer branch.");
+  }
+
+  const customer = await resolveLondonAddress(postcode, postcode);
+
+  const params = new URLSearchParams({
+    engine: "google_maps",
+    q: retailerName,
+    ll: `@${customer.lat},${customer.lng},14z`,
+    google_domain: "google.co.uk",
+    hl: "en",
+    gl: "uk",
+    api_key: apiKey,
+  });
+
+  const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+  }
+
+  const data = (await response.json()) as SerpApiMapsResponse;
+  const nearest =
+    data.local_results?.find((result) =>
+      isLikelyRetailerBranch(result, retailerName),
+    ) || data.local_results?.[0];
+  const lat = nearest?.gps_coordinates?.latitude;
+  const lng = nearest?.gps_coordinates?.longitude;
+  const address = nearest?.address;
+  const postcodeMatch = address?.match(UK_POSTCODE_PATTERN);
+
+  if (!nearest || !address || typeof lat !== "number" || typeof lng !== "number" || !postcodeMatch) {
+    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+  }
+
+  return {
+    name: nearest.title || retailerName,
+    street: address,
+    city: "London",
+    state: "Greater London",
+    country: "United Kingdom",
+    postcode: postcodeMatch[0].toUpperCase(),
+    lat,
+    lng,
+  };
+}
+
+function buildValidationPrompt(product: Product, candidates: ShoppingCandidate[]) {
+  const listing = candidates
+    .map(
+      (candidate, index) =>
+        `${index}. "${candidate.title}" — sold by ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google marked available in shop" : "known physical-store retailer"})`,
+    )
+    .join("\n");
+
+  return `You are validating real Google Shopping search results for a London same-day delivery store. These candidates are real, already-fetched listings — you must not invent a product, price, retailer, or URL of your own.
+
+Product to match:
+- Name: ${product.name}
+- Category: ${product.category}
+- Description: ${product.description}
+
+Candidates:
+${listing}
+
+Rules:
+- Pick the candidate index that is genuinely the same product (correct model and variant), sold new by a legitimate UK retailer.
+- Only accept listings priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
+- The retailer must sell through physical stores because Send247 has to send a courier to buy and collect the item in person.
+- Do not pick an accessory, case, replacement part, or an unrelated/incompatible bundle.
+- If none of the candidates are a genuine match, set "found" to false and omit "candidateIndex".
+
+Return exactly this JSON shape and nothing else:
+{
+  "found": true,
+  "candidateIndex": 0,
+  "evidence": "One short sentence explaining why this candidate matches."
+}`;
+}
+
+async function askGeminiToValidate(product: Product, candidates: ShoppingCandidate[]) {
+  const gemini = getGeminiClient();
+
+  const response = await gemini.models.generateContent({
+    model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+    contents: buildValidationPrompt(product, candidates),
+    config: {
+      maxOutputTokens: 2048,
+      responseMimeType: "application/json",
+      temperature: 0.1,
+    },
+  });
+
+  const text = response.text?.trim();
+
+  if (!text) {
+    throw new Error("Gemini did not return a validation result.");
+  }
+
+  return extractJson<ValidationResult>(text);
+}
+
+export async function checkGeminiInventory(
+  product: Product,
+  postcode?: string,
+): Promise<AvailabilityResult> {
+  const cacheKey = `${product.slug}:${postcode?.trim().toUpperCase() || "london"}`;
+  const cached = cache.get(cacheKey);
+  const refreshIntervalMs = getInventoryRefreshIntervalMs();
+
+  if (cached && Date.now() - cached.lastPulledAt < refreshIntervalMs) {
+    return cached.result;
+  }
+
+  const now = new Date();
+  const candidates = await searchGoogleShopping(product);
+
+  if (candidates.length === 0) {
+    throw new Error(
+      `No pickup-capable Google Shopping listings found for ${product.name}.`,
+    );
+  }
+
+  const verdict = await askGeminiToValidate(product, candidates);
+  const chosen =
+    verdict.found && typeof verdict.candidateIndex === "number"
+      ? candidates[verdict.candidateIndex]
+      : undefined;
+
+  if (!chosen) {
+    throw new Error(`No genuine Google Shopping match found for ${product.name}.`);
+  }
+
+  const productUrl = await resolveDirectRetailerLink(chosen);
+  // Only look up a real branch once we know where the customer is — a
+  // postcode-less availability check (e.g. before delivery details are
+  // entered) never reaches delivery pricing, so it doesn't need one.
+  const branch = postcode ? await findNearestBranch(chosen.source, postcode) : undefined;
+
+  const result: AvailabilityResult = {
+    productId: product.id,
+    inStock: meetsMinimumProductPrice(chosen.pricePence),
+    pricePence: chosen.pricePence,
+    imageUrl: chosen.imageUrl || product.image,
+    deliveryFeePence: product.deliveryFeePence,
+    deliveryPromise: "Delivered in 2 hours",
+    checkedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + RESULT_TTL_MS).toISOString(),
+    lastPulledAt: now.toISOString(),
+    privateSource: {
+      storeId: slugify(chosen.source) || "google-shopping",
+      branchId:
+        slugify(`${chosen.source}-${branch?.postcode || "london"}`) ||
+        "google-shopping-london",
+      retailerProductId: slugify(`${chosen.source}-${product.slug}`),
+      productUrl,
+      retailerName: chosen.source,
+      evidence: verdict.evidence,
+      branch,
+    },
+  };
+
+  cache.set(cacheKey, {
+    lastPulledAt: now.getTime(),
+    result,
+  });
+
+  return result;
+}

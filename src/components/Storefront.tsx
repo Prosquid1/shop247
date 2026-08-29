@@ -8,20 +8,19 @@ import {
   ChevronDown,
   Clock3,
   CreditCard,
-  Grid2X2,
-  List,
+  Link2,
   Minus,
   PackageCheck,
   Plus,
   Search,
   ShieldCheck,
   ShoppingBag,
-  SlidersHorizontal,
+  Sparkles,
   Star,
   Truck,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 
 import CartButton from "@/components/CartButton";
 import Header from "@/components/Header";
@@ -35,7 +34,14 @@ type Product = {
   summary: string;
   description: string;
   image: string;
+  ratingAverage?: number;
+  ratingCount?: number;
+  lastPulledAt?: string;
   defaultPricePence: number;
+  packageSize?: "s" | "m" | "l" | "xl";
+  packageCategoryId?: string;
+  sourceToken?: string;
+  sourceLabel?: string;
   availability?: {
     inStock: boolean;
     pricePence: number;
@@ -44,11 +50,23 @@ type Product = {
     deliveryPromise: "Delivered in 2 hours";
     checkedAt: string;
     expiresAt: string;
+    lastPulledAt?: string;
   };
 };
 
 type BasketItem = Product & {
   quantity: number;
+};
+
+type StoredBasketItem =
+  | number
+  | {
+      quantity: number;
+      product?: Product;
+    };
+
+type SourceLinkResult = {
+  product: Product;
 };
 
 type Quote = {
@@ -60,6 +78,13 @@ type Quote = {
   expiresAt: string;
 };
 
+type SelectedDeliveryAddress = AddressOption & {
+  formattedAddress: string;
+  postcode: string;
+  latitude: number;
+  longitude: number;
+};
+
 type CheckoutDetails = {
   name: string;
   phone: string;
@@ -68,7 +93,86 @@ type CheckoutDetails = {
   note: string;
 };
 
+type AddressOption = {
+  id: string;
+  line_1?: string;
+  line_2?: string;
+  line_3?: string;
+  post_town?: string;
+  ward?: string;
+  district?: string;
+  county?: string;
+  postcode?: string;
+  latitude?: number;
+  longitude?: number;
+};
+
 type SortMode = "featured" | "price-low" | "price-high";
+
+function isLikelyUkPostcode(value: string) {
+  return /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(value.trim());
+}
+
+function formatAddressOption(address: AddressOption) {
+  return [
+    address.line_1,
+    address.line_2,
+    address.line_3,
+    address.post_town,
+    address.postcode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function createCheckoutAttemptId() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `checkout-${Date.now()}`;
+}
+
+function formatRatingCount(count: number) {
+  if (count >= 1000) {
+    const compact = count / 1000;
+    const formatted =
+      Number.isInteger(compact) ? compact.toFixed(0) : compact.toFixed(1);
+    return `${formatted}k`;
+  }
+
+  return count.toString();
+}
+
+function ProductRating({ product }: { product: Product }) {
+  if (
+    typeof product.ratingAverage !== "number" ||
+    typeof product.ratingCount !== "number" ||
+    product.ratingCount <= 0
+  ) {
+    return null;
+  }
+
+  const roundedRating = Math.round(product.ratingAverage);
+
+  return (
+    <div
+      className="rating-row"
+      aria-label={`${product.ratingAverage.toFixed(1)} out of 5 stars from ${product.ratingCount} reviews`}
+    >
+      <span aria-hidden="true">
+        {Array.from({ length: 5 }).map((_, starIndex) => (
+          <Star
+            key={starIndex}
+            size={13}
+            fill={starIndex < roundedRating ? "currentColor" : "none"}
+          />
+        ))}
+      </span>
+      <small>
+        {product.ratingAverage.toFixed(1)} ({formatRatingCount(product.ratingCount)})
+      </small>
+    </div>
+  );
+}
 
 export default function Storefront({ products }: { products: Product[] }) {
   const [basket, setBasket] = useState<BasketItem[]>([]);
@@ -77,9 +181,20 @@ export default function Storefront({ products }: { products: Product[] }) {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("featured");
+  const [productLink, setProductLink] = useState("");
+  const [sourcedProduct, setSourcedProduct] = useState<Product | null>(null);
+  const [sourceMessage, setSourceMessage] = useState<string | null>(null);
+  const [isSourcingProduct, setIsSourcingProduct] = useState(false);
   const [postcode, setPostcode] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [addressOptions, setAddressOptions] = useState<AddressOption[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedAddress, setSelectedAddress] =
+    useState<SelectedDeliveryAddress | null>(null);
+  const [addressLookupMessage, setAddressLookupMessage] = useState<string | null>(
+    null,
+  );
   const [checkoutComplete, setCheckoutComplete] = useState(false);
   const [checkoutDetails, setCheckoutDetails] = useState<CheckoutDetails>({
     name: "",
@@ -90,9 +205,7 @@ export default function Storefront({ products }: { products: Product[] }) {
   });
   const [isPending, startTransition] = useTransition();
   const [checkoutAttemptId, setCheckoutAttemptId] = useState(() =>
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `checkout-${Date.now()}`,
+    createCheckoutAttemptId(),
   );
 
   const categories = useMemo(
@@ -116,6 +229,7 @@ export default function Storefront({ products }: { products: Product[] }) {
     Boolean(checkoutDetails.name.trim()) &&
     Boolean(checkoutDetails.phone.trim()) &&
     Boolean(checkoutDetails.addressLine1.trim()) &&
+    Boolean(selectedAddress) &&
     Boolean(postcode.trim());
 
   const filteredProducts = useMemo(() => {
@@ -169,15 +283,24 @@ export default function Storefront({ products }: { products: Product[] }) {
     const saved = window.localStorage.getItem("send247-store-basket");
     let restoredBasket: BasketItem[] = [];
     try {
-      const quantities = saved
-        ? (JSON.parse(saved) as Record<string, number>)
+      const storedBasket = saved
+        ? (JSON.parse(saved) as Record<string, StoredBasketItem>)
         : {};
-      restoredBasket = products.flatMap((product) => {
+      restoredBasket = Object.entries(storedBasket).flatMap(([slug, entry]) => {
+        const quantityValue =
+          typeof entry === "number" ? entry : Number(entry.quantity);
         const quantity = Math.min(
           10,
-          Math.max(0, quantities[product.slug] || 0),
+          Math.max(0, Number.isFinite(quantityValue) ? quantityValue : 0),
         );
-        return quantity ? [{ ...product, quantity }] : [];
+        const catalogProduct = products.find((product) => product.slug === slug);
+        const sourcedSnapshot =
+          typeof entry === "object" && entry.product?.sourceToken
+            ? entry.product
+            : undefined;
+        const product = catalogProduct || sourcedSnapshot;
+
+        return product && quantity ? [{ ...product, quantity }] : [];
       });
     } catch {
       window.localStorage.removeItem("send247-store-basket");
@@ -193,7 +316,17 @@ export default function Storefront({ products }: { products: Product[] }) {
     window.localStorage.setItem(
       "send247-store-basket",
       JSON.stringify(
-        Object.fromEntries(basket.map((item) => [item.slug, item.quantity])),
+        Object.fromEntries(
+          basket.map((item) => [
+            item.slug,
+            item.sourceToken
+              ? {
+                  quantity: item.quantity,
+                  product: item,
+                }
+              : item.quantity,
+          ]),
+        ),
       ),
     );
   }, [basket, basketHydrated]);
@@ -280,62 +413,65 @@ export default function Storefront({ products }: { products: Product[] }) {
     if (!basketHydrated || !basket.length) return;
 
     let isActive = true;
-
-    Promise.all(
-      basket.map((item) =>
-        fetch("/api/shop/availability", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            slug: item.slug,
-            postcode: postcode.trim() || undefined,
-          }),
-        }).then((response) =>
-          response.ok ? response.json() : Promise.resolve(null),
+    const timer = window.setTimeout(() => {
+      Promise.all(
+        basket.map((item) =>
+          fetch("/api/shop/availability", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              slug: item.slug,
+              postcode: postcode.trim() || undefined,
+              sourceToken: item.sourceToken,
+            }),
+          }).then((response) =>
+            response.ok ? response.json() : Promise.resolve(null),
+          ),
         ),
-      ),
-    )
-      .then((results) => {
-        if (!isActive) return;
+      )
+        .then((results) => {
+          if (!isActive) return;
 
-        let hasChanges = false;
-        const updatedBasket = basket.map((item, index) => {
-          const result = results[index];
-          if (!result?.availability) return item;
+          let hasChanges = false;
+          const updatedBasket = basket.map((item, index) => {
+            const result = results[index];
+            if (!result?.availability) return item;
 
-          const nextItem = {
-            ...item,
-            image: result.product?.image || item.image,
-            availability: result.availability,
-          };
-          hasChanges =
-            hasChanges ||
-            nextItem.image !== item.image ||
-            nextItem.availability?.inStock !== item.availability?.inStock ||
-            nextItem.availability?.pricePence !== item.availability?.pricePence;
+            const nextItem = {
+              ...item,
+              image: result.product?.image || item.image,
+              availability: result.availability,
+            };
+            hasChanges =
+              hasChanges ||
+              nextItem.image !== item.image ||
+              nextItem.availability?.inStock !== item.availability?.inStock ||
+              nextItem.availability?.pricePence !== item.availability?.pricePence;
 
-          return nextItem;
+            return nextItem;
+          });
+
+          if (hasChanges) {
+            setBasket(updatedBasket);
+          }
+
+          if (
+            updatedBasket.some((item) => item.availability?.inStock === false)
+          ) {
+            setQuote(null);
+            setMessage("One of your basket items is no longer in stock.");
+          }
+        })
+        .catch(() => {
+          if (isActive) {
+            setMessage("We could not refresh stock for your basket.");
+          }
         });
-
-        if (hasChanges) {
-          setBasket(updatedBasket);
-        }
-
-        if (
-          updatedBasket.some((item) => item.availability?.inStock === false)
-        ) {
-          setQuote(null);
-          setMessage("One of your basket items is no longer in stock.");
-        }
-      })
-      .catch(() => {
-        if (isActive) {
-          setMessage("We could not refresh stock for your basket.");
-        }
-      });
+    }, 500);
 
     return () => {
       isActive = false;
+      window.clearTimeout(timer);
     };
   }, [basket, basketHydrated, basketSignature, postcode]);
 
@@ -380,14 +516,57 @@ export default function Storefront({ products }: { products: Product[] }) {
     setCheckoutDetails((current) => ({ ...current, [field]: value }));
   }
 
+  function resetSelectedAddress() {
+    setSelectedAddressId("");
+    setSelectedAddress(null);
+    updateCheckoutField("addressLine1", "");
+  }
+
+  function handlePostcodeChange(value: string) {
+    setPostcode(value);
+    setQuote(null);
+    setMessage(null);
+    setCheckoutAttemptId(createCheckoutAttemptId());
+    setAddressOptions([]);
+    setAddressLookupMessage(
+      value.trim() && !isLikelyUkPostcode(value)
+        ? "Enter a valid UK postcode to choose an address."
+        : null,
+    );
+    resetSelectedAddress();
+  }
+
+  function handleAddressSelect(addressId: string) {
+    setSelectedAddressId(addressId);
+    const address = addressOptions.find((item) => item.id === addressId);
+
+    if (
+      !address ||
+      !address.postcode ||
+      typeof address.latitude !== "number" ||
+      typeof address.longitude !== "number"
+    ) {
+      setSelectedAddress(null);
+      updateCheckoutField("addressLine1", "");
+      return;
+    }
+
+    const formattedAddress = formatAddressOption(address);
+    setSelectedAddress({
+      ...address,
+      formattedAddress,
+      postcode: address.postcode,
+      latitude: address.latitude,
+      longitude: address.longitude,
+    });
+    updateCheckoutField("addressLine1", formattedAddress);
+    setPostcode(address.postcode);
+  }
+
   function continueShopping() {
     setCheckoutComplete(false);
     setBasketOpen(false);
-    setCheckoutAttemptId(
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `checkout-${Date.now()}`,
-    );
+    setCheckoutAttemptId(createCheckoutAttemptId());
   }
 
   useEffect(() => {
@@ -405,9 +584,18 @@ export default function Storefront({ products }: { products: Product[] }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             postcode,
+            deliveryAddress: selectedAddress
+              ? {
+                  formattedAddress: selectedAddress.formattedAddress,
+                  postcode: selectedAddress.postcode,
+                  lat: selectedAddress.latitude,
+                  lng: selectedAddress.longitude,
+                }
+              : undefined,
             items: basket.map((item) => ({
               slug: item.slug,
               quantity: item.quantity,
+              sourceToken: item.sourceToken,
             })),
           }),
         });
@@ -432,7 +620,42 @@ export default function Storefront({ products }: { products: Product[] }) {
       isActive = false;
       window.clearTimeout(timer);
     };
-  }, [basket, basketSignature, postcode]);
+  }, [basket, basketSignature, postcode, selectedAddress]);
+
+  useEffect(() => {
+    if (!postcode.trim() || !isLikelyUkPostcode(postcode)) {
+      return;
+    }
+
+    let isActive = true;
+    const timer = window.setTimeout(async () => {
+      setAddressLookupMessage("Finding delivery addresses...");
+
+      const response = await fetch(
+        `/api/shop/addresses?search=${encodeURIComponent(postcode)}`,
+        { cache: "no-store" },
+      );
+      const data = await response.json().catch(() => null);
+
+      if (!isActive) return;
+
+      if (!response.ok || !Array.isArray(data?.data) || !data.data.length) {
+        setAddressOptions([]);
+        setAddressLookupMessage(
+          data?.error || "No addresses found for this postcode.",
+        );
+        return;
+      }
+
+      setAddressOptions(data.data as AddressOption[]);
+      setAddressLookupMessage("Select the delivery address for this order.");
+    }, 350);
+
+    return () => {
+      isActive = false;
+      window.clearTimeout(timer);
+    };
+  }, [postcode]);
 
   function startStripeCheckout() {
     if (!quote) {
@@ -443,9 +666,10 @@ export default function Storefront({ products }: { products: Product[] }) {
       !checkoutDetails.name.trim() ||
       !checkoutDetails.phone.trim() ||
       !checkoutDetails.addressLine1.trim() ||
+      !selectedAddress ||
       !postcode.trim()
     ) {
-      setMessage("Add your contact and delivery details before continuing.");
+      setMessage("Add your contact details and choose a delivery address.");
       return;
     }
 
@@ -468,11 +692,13 @@ export default function Storefront({ products }: { products: Product[] }) {
           delivery: {
             addressLine1: checkoutDetails.addressLine1,
             postcode,
+            selectedAddress,
             note: checkoutDetails.note || undefined,
           },
           items: basket.map((item) => ({
             slug: item.slug,
             quantity: item.quantity,
+            sourceToken: item.sourceToken,
           })),
         }),
       });
@@ -493,6 +719,50 @@ export default function Storefront({ products }: { products: Product[] }) {
 
       setMessage("Stripe did not return a checkout URL. Please try again.");
     });
+  }
+
+  async function sourceProductFromInput(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!productLink.trim()) {
+      setSourceMessage("Paste a product link first.");
+      return;
+    }
+
+    setIsSourcingProduct(true);
+    setSourceMessage("Searching Google Shopping and validating the best match...");
+    setSourcedProduct(null);
+
+    try {
+      const response = await fetch("/api/shop/source-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productLink }),
+      });
+      const data = (await response.json().catch(() => null)) as
+        | SourceLinkResult
+        | { error?: string }
+        | null;
+
+      setIsSourcingProduct(false);
+
+      if (!response.ok || !data || !("product" in data)) {
+        setSourceMessage(
+          data && "error" in data && data.error
+            ? data.error
+            : "We could not source that product right now.",
+        );
+        return;
+      }
+
+      setSourcedProduct(data.product);
+      setSourceMessage(
+        "Found a matching item. Add it to your basket to price delivery.",
+      );
+    } catch {
+      setIsSourcingProduct(false);
+      setSourceMessage("We could not source that product right now.");
+    }
   }
 
   return (
@@ -530,6 +800,70 @@ export default function Storefront({ products }: { products: Product[] }) {
             <ChevronDown size={14} />
             <span>Shop</span>
           </nav>
+        </section>
+
+        <section className="source-link-hero">
+          <div className="source-link-copy">
+            <span>
+              <Sparkles size={16} />
+              New sourcing mode
+            </span>
+            <h2>Paste a product link. We find where to buy it.</h2>
+            <p>
+              Send247 checks matching Google Shopping listings, prepares the
+              item as something you can buy from us, then prices pickup and
+              delivery together at checkout.
+            </p>
+          </div>
+          <form className="source-link-form" onSubmit={sourceProductFromInput}>
+            <label>
+              <span>Product link</span>
+              <div>
+                <Link2 size={18} />
+                <input
+                  value={productLink}
+                  onChange={(event) => setProductLink(event.target.value)}
+                  placeholder="https://retailer.co.uk/product/..."
+                  type="url"
+                />
+              </div>
+            </label>
+            <button type="submit" disabled={isSourcingProduct || isPending}>
+              {isSourcingProduct ? "Sourcing..." : "Find it for me"}
+            </button>
+          </form>
+          {sourceMessage ? (
+            <p className="source-link-message">{sourceMessage}</p>
+          ) : null}
+          {sourcedProduct ? (
+            <motion.article
+              className="sourced-result-card"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3 }}
+            >
+              <div className="sourced-result-image">
+                <Image
+                  src={sourcedProduct.image}
+                  alt={sourcedProduct.name}
+                  fill
+                  sizes="180px"
+                />
+              </div>
+              <div>
+                <span>Found via {sourcedProduct.sourceLabel || "Google Shopping"}</span>
+                <h3>{sourcedProduct.name}</h3>
+                <p>{sourcedProduct.summary}</p>
+                <ProductRating product={sourcedProduct} />
+              </div>
+              <div className="sourced-result-action">
+                <strong>{formatPounds(sourcedProduct.defaultPricePence)}</strong>
+                <button type="button" onClick={() => addToBasket(sourcedProduct)}>
+                  Add sourced item
+                </button>
+              </div>
+            </motion.article>
+          ) : null}
         </section>
 
         <section
@@ -647,14 +981,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                       </strong>
                     </div>
                     <p>{product.summary}</p>
-                    <div className="rating-row" aria-label="Rated 5 stars">
-                      <span>
-                        {Array.from({ length: 5 }).map((_, starIndex) => (
-                          <Star key={starIndex} size={13} fill="currentColor" />
-                        ))}
-                      </span>
-                      <small>(121)</small>
-                    </div>
+                    <ProductRating product={product} />
                     <div className="product-card-footer">
                       <span className="stock-pill">
                         {product.availability?.inStock
@@ -782,7 +1109,12 @@ export default function Storefront({ products }: { products: Product[] }) {
                   <div className="basket-items">
                     {basket.map((item) => (
                       <div key={item.slug} className="basket-item">
-                        <Image src={item.image} alt="" width={76} height={76} />
+                        <Image
+                          src={item.image}
+                          alt=""
+                          width={76}
+                          height={76}
+                        />
                         <div>
                           <strong>{item.name}</strong>
                           <span>
@@ -815,12 +1147,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                     <span>Delivery postcode</span>
                     <input
                       value={postcode}
-                      onChange={(event) => {
-                        setPostcode(event.target.value);
-                        setQuote(null);
-                        setMessage(null);
-                        setCheckoutAttemptId(crypto.randomUUID());
-                      }}
+                      onChange={(event) => handlePostcodeChange(event.target.value)}
                       placeholder="E14 5AB"
                     />
                   </label>
@@ -908,16 +1235,22 @@ export default function Storefront({ products }: { products: Product[] }) {
                         </label>
                         <label className="checkout-field checkout-field-full">
                           <span>Delivery address</span>
-                          <input
-                            value={checkoutDetails.addressLine1}
+                          <select
+                            value={selectedAddressId}
                             onChange={(event) =>
-                              updateCheckoutField(
-                                "addressLine1",
-                                event.target.value,
-                              )
+                              handleAddressSelect(event.target.value)
                             }
-                            placeholder="Flat 4, 12 Example Street"
-                          />
+                          >
+                            <option value="">
+                              {addressLookupMessage ||
+                                "Enter a postcode to choose an address"}
+                            </option>
+                            {addressOptions.map((address) => (
+                              <option value={address.id} key={address.id}>
+                                {formatAddressOption(address)}
+                              </option>
+                            ))}
+                          </select>
                         </label>
                         <label className="checkout-field checkout-field-full">
                           <span>Delivery note optional</span>

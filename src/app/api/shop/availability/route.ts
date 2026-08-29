@@ -12,6 +12,7 @@ export const revalidate = 0;
 const availabilityRequestSchema = z.object({
   slug: z.string().min(1),
   postcode: z.string().min(2).optional(),
+  sourceToken: z.string().min(20).optional(),
 });
 
 export async function POST(request: Request) {
@@ -35,7 +36,11 @@ export async function POST(request: Request) {
   let result;
   try {
     result = toPublicAvailability(
-      await checkProductAvailability(parsed.data.slug, parsed.data.postcode),
+      await checkProductAvailability(
+        parsed.data.slug,
+        parsed.data.postcode,
+        parsed.data.sourceToken,
+      ),
     );
   } catch (error) {
     return NextResponse.json(

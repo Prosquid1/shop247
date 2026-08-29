@@ -21,12 +21,13 @@ npm run db:migrate
 ## Commerce flow
 
 1. Product definitions are loaded from `src/server/shop/catalog/catalog.json`.
-2. The AI inventory provider uses Anthropic web search to find current London availability for each product.
-3. `/api/shop/quote` checks stock and price, obtains Send247 delivery pricing and signs a two-minute quote.
-4. `/api/shop/checkout` verifies the quote, basket, live price, stock and London address before creating a Stripe Checkout Session.
-5. Stripe collects the goods plus delivery payment.
-6. Stripe redirects back to `/` with `checkout=success` or `checkout=cancelled`.
-7. The storefront clears the basket and shows a payment confirmation after success.
+2. The AI inventory provider uses Gemini with Google Search grounding to find current London availability for each product, then resolves the nearest real branch of the winning retailer to the customer.
+3. The customer enters their delivery postcode, then selects the exact delivery address from the same Send247 postcode lookup used by the book-a-courier flow.
+4. `/api/shop/quote` checks stock and price, uses the resolved retailer branch as sender, obtains Send247 delivery pricing from the quote endpoint, and signs a two-minute quote.
+5. `/api/shop/checkout` verifies the quote, basket, live price, stock and London address before creating a Stripe Checkout Session.
+6. Stripe collects the goods plus delivery payment.
+7. Stripe redirects back to `/` with `checkout=success` or `checkout=cancelled`.
+8. The storefront clears the basket and shows a payment confirmation after success.
 
 ## Retailer availability adapters
 
@@ -54,12 +55,11 @@ Only approved APIs or commercial data agreements should be used. Do not rely on 
 
 ## Production checklist
 
-1. Replace every `replace-with-*` package category ID in the catalogue.
-2. Configure Anthropic, Google Geocoding, Stripe and Send247 pricing credentials in Vercel.
-3. Configure direct retailer availability adapters later if AI search is not enough for a category.
-4. Configure PostgreSQL if order persistence is enabled later, run `npm run db:migrate`, and retain database backups.
-5. Configure operations/email notifications if the team wants internal order alerts.
-6. Run `npm run check:production`, `npm test`, `npm run lint`, `npm run typecheck` and `npm run build`.
-7. Put global API rate limiting and bot protection at the CDN or hosting edge; the built-in limiter is per runtime instance.
+1. Configure Gemini, Stripe and Send247 pricing/address credentials in Vercel.
+2. Configure direct retailer availability adapters later if AI search is not enough for a category.
+3. Configure PostgreSQL if order persistence is enabled later, run `npm run db:migrate`, and retain database backups.
+4. Configure operations/email notifications if the team wants internal order alerts.
+5. Run `npm run check:production`, `npm test`, `npm run lint`, `npm run typecheck` and `npm run build`.
+6. Put global API rate limiting and bot protection at the CDN or hosting edge; the built-in limiter is per runtime instance.
 
 `npm run check:production` intentionally fails while credentials or catalogue source values are placeholders.

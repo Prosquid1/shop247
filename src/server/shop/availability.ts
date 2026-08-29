@@ -1,24 +1,71 @@
 import { getProductBySlug, getStoreById, sanitizeProduct } from "./catalog";
-import { checkAnthropicInventory } from "./providers/anthropic-search";
+import { checkGeminiInventory } from "./providers/gemini-search";
 import { manualAvailabilityProvider } from "./providers/manual";
 import { httpJsonAvailabilityProvider } from "./providers/http-json";
-import { anthropicAvailabilityProvider } from "./providers/anthropic";
 import type { AvailabilityProvider, StoreAdapter } from "./providers/types";
+import { meetsMinimumProductPrice } from "./product-policy";
+import { checkSourceProductAvailability } from "./source-link";
 
 const providers: Record<StoreAdapter, AvailabilityProvider> = {
   manual: manualAvailabilityProvider,
   "http-json": httpJsonAvailabilityProvider,
-  anthropic: anthropicAvailabilityProvider,
+};
+
+// Dev-only placeholder pickup point for SHOP_SKIP_AVAILABILITY_CHECK /
+// SHOP_SKIP_VERIFICATION, since that path never looks up a real retailer.
+// Never used in production.
+const DEV_SKIP_BRANCH = {
+  name: "Dev skip-verification pickup",
+  street: "London",
+  city: "London",
+  state: "Greater London",
+  country: "United Kingdom",
+  postcode: "SW1A 1AA",
+  lat: 51.5074,
+  lng: -0.1278,
 };
 
 export async function checkProductAvailability(
   slug: string,
   postcode?: string,
+  sourceToken?: string,
 ) {
+  if (sourceToken) {
+    const sourcedResult = await checkSourceProductAvailability(sourceToken, postcode);
+    return sourcedResult?.product.slug === slug ? sourcedResult : null;
+  }
+
   const product = getProductBySlug(slug);
 
   if (!product) {
     return null;
+  }
+
+  if (
+    process.env.SHOP_SKIP_AVAILABILITY_CHECK === "true" ||
+    process.env.SHOP_SKIP_VERIFICATION === "true"
+  ) {
+    const checkedAt = new Date();
+
+    return {
+      product: sanitizeProduct(product),
+      availability: {
+        inStock: true,
+        pricePence: product.defaultPricePence,
+        deliveryFeePence: product.deliveryFeePence,
+        totalPence: product.defaultPricePence + product.deliveryFeePence,
+        deliveryPromise: "Delivered in 2 hours" as const,
+        checkedAt: checkedAt.toISOString(),
+        expiresAt: new Date(checkedAt.getTime() + 2 * 60 * 1000).toISOString(),
+        lastPulledAt: checkedAt.toISOString(),
+      },
+      privateSource: {
+        storeId: "skip-availability-check",
+        branchId: "skip-availability-check",
+        retailerProductId: product.id,
+        branch: DEV_SKIP_BRANCH,
+      },
+    };
   }
 
   const enabledSources = product.sources
@@ -29,18 +76,22 @@ export async function checkProductAvailability(
     process.env.SHOP_AI_INVENTORY_ENABLED === "true" ||
     enabledSources.length === 0
   ) {
-    const availability = await checkAnthropicInventory(product, postcode);
+    const availability = await checkGeminiInventory(product, postcode);
+    const isEligibleInventory =
+      availability.inStock &&
+      meetsMinimumProductPrice(availability.pricePence);
 
     return {
       product: sanitizeProduct(product, availability.imageUrl),
       availability: {
-        inStock: availability.inStock,
+        inStock: isEligibleInventory,
         pricePence: availability.pricePence,
         deliveryFeePence: availability.deliveryFeePence,
         totalPence: availability.pricePence + availability.deliveryFeePence,
         deliveryPromise: availability.deliveryPromise,
         checkedAt: availability.checkedAt,
         expiresAt: availability.expiresAt,
+        lastPulledAt: availability.lastPulledAt || availability.checkedAt,
       },
       privateSource: availability.privateSource,
     };
@@ -71,7 +122,10 @@ export async function checkProductAvailability(
         postcode,
       });
 
-      if (!availability.inStock) {
+      if (
+        !availability.inStock ||
+        !meetsMinimumProductPrice(availability.pricePence)
+      ) {
         continue;
       }
 
@@ -85,6 +139,7 @@ export async function checkProductAvailability(
           deliveryPromise: availability.deliveryPromise,
           checkedAt: availability.checkedAt,
           expiresAt: availability.expiresAt,
+          lastPulledAt: availability.lastPulledAt || availability.checkedAt,
         },
         privateSource: availability.privateSource,
       };
@@ -112,6 +167,7 @@ export async function checkProductAvailability(
       deliveryPromise: "Delivered in 2 hours" as const,
       checkedAt: checkedAt.toISOString(),
       expiresAt: new Date(checkedAt.getTime() + 2 * 60 * 1000).toISOString(),
+      lastPulledAt: checkedAt.toISOString(),
     },
     privateSource: null,
   };

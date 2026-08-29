@@ -1,19 +1,34 @@
-import rawCatalog from "./catalog.json";
 import {
   catalogSchema,
   type Catalog,
   type Product,
   type Store,
 } from "./schema";
+import { meetsMinimumProductPrice } from "../product-policy";
+import { sourcedProducts } from "./sourced-products";
 
-const catalog: Catalog = catalogSchema.parse(rawCatalog);
+const catalog: Catalog = catalogSchema.parse({
+  stores: [
+    {
+      id: "argos",
+      name: "Argos",
+      adapter: "manual",
+      enabled: true,
+      branches: [],
+    },
+  ],
+  products: sourcedProducts,
+});
 
 export function getCatalog() {
   return catalog;
 }
 
 export function getActiveProducts(): Product[] {
-  return catalog.products.filter((product) => product.active);
+  return catalog.products.filter(
+    (product) =>
+      product.active && meetsMinimumProductPrice(product.defaultPricePence),
+  );
 }
 
 export function getProductBySlug(slug: string): Product | undefined {
@@ -37,6 +52,8 @@ export function getProductImage(product: Product) {
 }
 
 export function sanitizeProduct(product: Product, imageOverride?: string) {
+  const primarySource = getPrimaryProductSource(product);
+
   return {
     id: product.id,
     slug: product.slug,
@@ -45,6 +62,11 @@ export function sanitizeProduct(product: Product, imageOverride?: string) {
     summary: product.summary,
     description: product.description,
     image: imageOverride || getProductImage(product),
+    ratingAverage: product.ratingAverage ?? primarySource?.ratingAverage,
+    ratingCount: product.ratingCount ?? primarySource?.ratingCount,
+    lastPulledAt: product.lastPulledAt ?? primarySource?.lastPulledAt,
     defaultPricePence: product.defaultPricePence,
+    packageSize: product.packageSize,
+    packageCategoryId: product.packageCategoryId,
   };
 }

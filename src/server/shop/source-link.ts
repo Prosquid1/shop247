@@ -1,0 +1,421 @@
+import crypto from "node:crypto";
+
+import { z } from "zod";
+
+import {
+  extractJson,
+  findNearestBranch,
+  getGeminiClient,
+  resolveDirectRetailerLink,
+  searchGoogleShoppingByQuery,
+  slugify,
+  type ShoppingCandidate,
+} from "./providers/gemini-search";
+import { meetsMinimumProductPrice, MIN_PRODUCT_PRICE_PENCE } from "./product-policy";
+import { hashToken, requireProductionSecret, secureEqual } from "./security";
+import type { Product } from "./catalog/schema";
+
+const SOURCE_TOKEN_TTL_MS = 30 * 60 * 1000;
+const DEFAULT_PACKAGE_CATEGORY_ID = "7e100416-a6c1-4df4-a63e-7731afa78b94";
+
+const imageAssetSchema = z.union([z.string().url(), z.string().regex(/^\/.+/)]);
+
+const sourcedProductPayloadSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  category: z.string().min(1),
+  summary: z.string().min(1),
+  description: z.string().min(1),
+  image: imageAssetSchema,
+  ratingAverage: z.number().min(0).max(5).optional(),
+  ratingCount: z.number().int().nonnegative().optional(),
+  lastPulledAt: z.string().datetime(),
+  defaultPricePence: z.number().int().min(MIN_PRODUCT_PRICE_PENCE),
+  deliveryFeePence: z.number().int().nonnegative(),
+  packageSize: z.enum(["s", "m", "l", "xl"]),
+  packageCategoryId: z.string().min(1),
+  source: z.object({
+    retailerName: z.string().min(1),
+    retailerProductId: z.string().min(1),
+    productUrl: z.string().url(),
+    submittedUrl: z.string().url(),
+    evidence: z.string().optional(),
+  }),
+  issuedAt: z.string().datetime(),
+  expiresAt: z.string().datetime(),
+});
+
+export type SourcedProductPayload = z.infer<typeof sourcedProductPayloadSchema>;
+
+type ProductPageSnapshot = {
+  submittedUrl: string;
+  title: string;
+  description?: string;
+  image?: string;
+};
+
+type GeminiSourceVerdict = {
+  found: boolean;
+  candidateIndex?: number;
+  name?: string;
+  summary?: string;
+  category?: string;
+  packageSize?: Product["packageSize"];
+  evidence?: string;
+};
+
+function getSourceSecret() {
+  return (
+    process.env.SHOP_SOURCE_SIGNING_SECRET ||
+    process.env.SHOP_QUOTE_SIGNING_SECRET ||
+    requireProductionSecret(
+      "SHOP_SOURCE_SIGNING_SECRET",
+      "dev-store-send247-source-secret",
+    )
+  );
+}
+
+function sign(payload: string) {
+  return crypto
+    .createHmac("sha256", getSourceSecret())
+    .update(payload)
+    .digest("base64url");
+}
+
+function decodeHtml(value: string) {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getMetaContent(html: string, property: string) {
+  const metaTags = html.match(/<meta[^>]+>/gi) || [];
+
+  for (const tag of metaTags) {
+    const propertyMatch = tag.match(/(?:property|name)=["']([^"']+)["']/i);
+    if (propertyMatch?.[1] !== property) continue;
+
+    return tag.match(/content=["']([^"']+)["']/i)?.[1];
+  }
+
+  return undefined;
+}
+
+function getTitle(html: string) {
+  return (
+    getMetaContent(html, "og:title") ||
+    getMetaContent(html, "twitter:title") ||
+    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]
+  );
+}
+
+function normalizeHttpsUrl(value?: string) {
+  if (!value) return undefined;
+
+  try {
+    const url = new URL(decodeHtml(value));
+    return url.protocol === "https:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function fallbackTitleFromUrl(url: URL) {
+  const parts = url.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((part) => decodeURIComponent(part).replace(/[-_]+/g, " "))
+    .filter((part) => !/^\d+$/.test(part));
+
+  return parts.at(-1) || url.hostname.replace(/^www\./, "");
+}
+
+async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
+  try {
+    const response = await fetch(url.toString(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (compatible; Send247ProductSourcing/1.0; +https://send247.uk)",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error("Product page could not be loaded.");
+    }
+
+    const html = await response.text();
+    const title = getTitle(html);
+    const description =
+      getMetaContent(html, "description") ||
+      getMetaContent(html, "og:description") ||
+      getMetaContent(html, "twitter:description");
+    const image =
+      getMetaContent(html, "og:image") || getMetaContent(html, "twitter:image");
+
+    return {
+      submittedUrl: url.toString(),
+      title: decodeHtml(title || fallbackTitleFromUrl(url)).slice(0, 180),
+      description: description ? decodeHtml(description).slice(0, 240) : undefined,
+      image: normalizeHttpsUrl(image),
+    };
+  } catch {
+    return {
+      submittedUrl: url.toString(),
+      title: fallbackTitleFromUrl(url).slice(0, 180),
+    };
+  }
+}
+
+function buildSourcingPrompt(
+  page: ProductPageSnapshot,
+  candidates: ShoppingCandidate[],
+) {
+  const listing = candidates
+    .map(
+      (candidate, index) =>
+        `${index}. "${candidate.title}" — ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google marked available in shop" : "known physical-store retailer"})`,
+    )
+    .join("\n");
+
+  return `You are helping Send247 source a product from real Google Shopping results for same-day London pickup and delivery.
+
+The customer pasted this product link:
+- URL: ${page.submittedUrl}
+- Page title: ${page.title}
+- Page description: ${page.description || "Not available"}
+
+Google Shopping candidates:
+${listing}
+
+Rules:
+- Select the candidate that best matches the pasted product.
+- It must be a real product, sold new, priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
+- The retailer must sell through physical stores because Send247 has to send a courier to buy and collect the item in person.
+- Do not invent any price, URL, retailer, or stock status.
+- If none match, return found false.
+
+Return exactly this JSON:
+{
+  "found": true,
+  "candidateIndex": 0,
+  "name": "Clean customer-facing product name",
+  "summary": "Short customer-facing reason this is a good same-day item",
+  "category": "Short category",
+  "packageSize": "s",
+  "evidence": "One short sentence explaining why this candidate matches."
+}`;
+}
+
+async function askGeminiToSource(
+  page: ProductPageSnapshot,
+  candidates: ShoppingCandidate[],
+) {
+  const response = await getGeminiClient().models.generateContent({
+    model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+    contents: buildSourcingPrompt(page, candidates),
+    config: {
+      maxOutputTokens: 2048,
+      responseMimeType: "application/json",
+      temperature: 0.1,
+    },
+  });
+  const text = response.text?.trim();
+
+  if (!text) {
+    throw new Error("Gemini did not return a sourcing decision.");
+  }
+
+  return extractJson<GeminiSourceVerdict>(text);
+}
+
+function normalizePackageSize(value: unknown): Product["packageSize"] {
+  return value === "s" || value === "m" || value === "l" || value === "xl"
+    ? value
+    : "m";
+}
+
+function deliveryFeePence(packageSize: Product["packageSize"]) {
+  return { s: 600, m: 700, l: 900, xl: 1200 }[packageSize];
+}
+
+export function createSourceProductToken(product: SourcedProductPayload) {
+  const payload = Buffer.from(JSON.stringify(product)).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+export function verifySourceProductToken(token: string) {
+  const [payload, signature] = token.split(".");
+
+  if (!payload || !signature || !secureEqual(sign(payload), signature)) {
+    return null;
+  }
+
+  try {
+    const product = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const parsed = sourcedProductPayloadSchema.safeParse(product);
+
+    if (!parsed.success || Date.parse(parsed.data.expiresAt) <= Date.now()) {
+      return null;
+    }
+
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export function sourceTokenHash(sourceToken?: string) {
+  return sourceToken ? hashToken(sourceToken) : undefined;
+}
+
+export async function sourceProductFromLink(productLink: string) {
+  let submittedUrl: URL;
+
+  try {
+    submittedUrl = new URL(productLink);
+  } catch {
+    throw new Error("Enter a valid product link.");
+  }
+
+  if (!["http:", "https:"].includes(submittedUrl.protocol)) {
+    throw new Error("Enter a valid product link.");
+  }
+
+  const page = await readProductPage(submittedUrl);
+  const candidates = await searchGoogleShoppingByQuery(page.title);
+
+  if (!candidates.length) {
+    throw new Error(
+      "We could not find a matching in-store pickup Google Shopping item over £200.",
+    );
+  }
+
+  const verdict = await askGeminiToSource(page, candidates);
+  const chosen =
+    verdict.found && typeof verdict.candidateIndex === "number"
+      ? candidates[verdict.candidateIndex]
+      : undefined;
+
+  if (!chosen || !meetsMinimumProductPrice(chosen.pricePence)) {
+    throw new Error("We could not confidently source this product right now.");
+  }
+
+  const now = new Date();
+  const directProductUrl = await resolveDirectRetailerLink(chosen);
+  const packageSize = normalizePackageSize(verdict.packageSize);
+  const name = (verdict.name || chosen.title).slice(0, 120);
+  const slug = `sourced-${slugify(`${name}-${chosen.source}`)}-${crypto
+    .randomBytes(3)
+    .toString("hex")}`;
+
+  const payload: SourcedProductPayload = {
+    id: slug,
+    slug,
+    name,
+    category: (verdict.category || "Sourced for you").slice(0, 80),
+    summary:
+      verdict.summary ||
+      `We found this item through ${chosen.source} and can arrange pickup and delivery.`,
+    description: `${verdict.summary || page.description || chosen.title} Send247 will arrange pickup from the sourced retailer and delivery once payment is complete.`,
+    image: chosen.imageUrl || page.image || "/icon-512.png",
+    ratingAverage: chosen.ratingAverage,
+    ratingCount: chosen.ratingCount,
+    lastPulledAt: now.toISOString(),
+    defaultPricePence: chosen.pricePence,
+    deliveryFeePence: deliveryFeePence(packageSize),
+    packageSize,
+    packageCategoryId: DEFAULT_PACKAGE_CATEGORY_ID,
+    source: {
+      retailerName: chosen.source,
+      retailerProductId: slugify(`${chosen.source}-${chosen.title}`),
+      productUrl: directProductUrl,
+      submittedUrl: submittedUrl.toString(),
+      evidence: verdict.evidence,
+    },
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + SOURCE_TOKEN_TTL_MS).toISOString(),
+  };
+
+  return {
+    product: {
+      id: payload.id,
+      slug: payload.slug,
+      name: payload.name,
+      category: payload.category,
+      summary: payload.summary,
+      description: payload.description,
+      image: payload.image,
+      ratingAverage: payload.ratingAverage,
+      ratingCount: payload.ratingCount,
+      lastPulledAt: payload.lastPulledAt,
+      defaultPricePence: payload.defaultPricePence,
+      sourceToken: createSourceProductToken(payload),
+      sourceLabel: payload.source.retailerName,
+    },
+  };
+}
+
+export async function checkSourceProductAvailability(
+  sourceToken: string,
+  postcode?: string,
+) {
+  const product = verifySourceProductToken(sourceToken);
+
+  if (!product) {
+    return null;
+  }
+
+  const branch =
+    postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true"
+      ? await findNearestBranch(product.source.retailerName, postcode)
+      : undefined;
+
+  return {
+    product: {
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      category: product.category,
+      summary: product.summary,
+      description: product.description,
+      image: product.image,
+      ratingAverage: product.ratingAverage,
+      ratingCount: product.ratingCount,
+      lastPulledAt: product.lastPulledAt,
+      defaultPricePence: product.defaultPricePence,
+      packageSize: product.packageSize,
+      packageCategoryId: product.packageCategoryId,
+      sourceToken,
+      sourceLabel: product.source.retailerName,
+    },
+    availability: {
+      inStock: true,
+      pricePence: product.defaultPricePence,
+      deliveryFeePence: product.deliveryFeePence,
+      totalPence: product.defaultPricePence + product.deliveryFeePence,
+      deliveryPromise: "Delivered in 2 hours" as const,
+      checkedAt: new Date().toISOString(),
+      expiresAt: product.expiresAt,
+      lastPulledAt: product.lastPulledAt,
+    },
+    privateSource: {
+      storeId: slugify(product.source.retailerName) || "sourced-link",
+      branchId:
+        slugify(`${product.source.retailerName}-${branch?.postcode || "london"}`) ||
+        "sourced-link-london",
+      retailerProductId: product.source.retailerProductId,
+      productUrl: product.source.productUrl,
+      retailerName: product.source.retailerName,
+      evidence: product.source.evidence,
+      branch,
+    },
+  };
+}

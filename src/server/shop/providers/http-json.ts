@@ -70,6 +70,7 @@ export const httpJsonAvailabilityProvider: AvailabilityProvider = {
       deliveryPromise: "Delivered in 2 hours",
       checkedAt: checkedAt.toISOString(),
       expiresAt: new Date(checkedAt.getTime() + 2 * 60 * 1000).toISOString(),
+      lastPulledAt: checkedAt.toISOString(),
       privateSource: {
         storeId: store.id,
         branchId,

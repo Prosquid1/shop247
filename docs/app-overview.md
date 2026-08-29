@@ -25,9 +25,9 @@ The current customer promise shown in the app is `Delivered in 2 hours`. The che
 2. They add an item from the listing page or a product detail page.
 3. The cart drawer opens and asks for a delivery postcode.
 4. The app silently checks product availability and price for the basket.
-5. The app requests delivery pricing for the postcode.
+5. The app requests delivery pricing from Send247, using the real retailer branch nearest the customer as pickup and the customer postcode as drop-off — the store owns no inventory, so the courier collects from wherever the item was actually sourced.
 6. The customer sees a quote with item total, delivery total, and final total.
-7. The customer enters contact and delivery details.
+7. The customer enters contact details and selects the exact delivery address from the Send247 postcode-address dropdown.
 8. The app creates a Stripe Checkout Session.
 9. Stripe takes payment for the goods plus delivery.
 10. Stripe redirects back to `/?checkout=success&session_id=...`.
@@ -69,7 +69,7 @@ Availability is handled by:
 
 ```text
 src/server/shop/availability.ts
-src/server/shop/providers/anthropic-search.ts
+src/server/shop/providers/gemini-search.ts
 src/server/shop/providers/manual.ts
 src/server/shop/providers/http-json.ts
 src/app/api/shop/availability/route.ts
@@ -77,7 +77,7 @@ src/app/api/shop/availability/route.ts
 
 The browser calls `/api/shop/availability` when basket items need refreshing. The API returns only public product and availability data.
 
-When `SHOP_AI_INVENTORY_ENABLED=true`, or when a product has no configured legacy source, the server asks Anthropic to search current web results for London availability. The AI provider returns a structured inventory result that includes current stock confidence, GBP price, product URL, product image, retailer name, pickup branch, and evidence.
+When `SHOP_AI_INVENTORY_ENABLED=true`, or when a product has no configured legacy source, the server asks Gemini with Google Search grounding to search current web results for London availability. The AI provider returns a structured inventory result that includes current stock confidence, GBP price, product URL, product image, retailer name, pickup branch, and evidence.
 
 The browser never receives private sourcing details. It only receives:
 
@@ -89,9 +89,11 @@ The browser never receives private sourcing details. It only receives:
 6. `checkedAt`
 7. `expiresAt`
 
-The internal source used for fulfilment remains private on the server and is carried into checkout metadata for operations.
+The internal source used for fulfilment remains private on the server and is carried into checkout metadata for operations. The customer sees stock and price only, while operations receives the retailer sourcing details, including the resolved pickup branch, after payment.
 
-Anthropic web search should be treated as a discovery layer, not a guaranteed retailer stock contract. For high-volume production use, direct retailer APIs or approved affiliate/commerce feeds are still preferable.
+When a postcode is available, the AI provider also resolves the nearest real branch of the winning retailer (via a SerpApi Google Maps lookup biased to the customer's coordinates) so delivery pricing has a genuine pickup address rather than a placeholder.
+
+Gemini search grounding should be treated as a discovery layer, not a guaranteed retailer stock contract. For high-volume production use, direct retailer APIs or approved affiliate/commerce feeds are still preferable.
 
 ## Quote Flow
 
@@ -108,6 +110,8 @@ The cart sends the current postcode and basket items to `/api/shop/quote`. The s
 1. Validates the request with Zod.
 2. Checks every item for current availability.
 3. Rejects the quote if any item is out of stock.
+4. Uses the resolved retailer branch (nearest to the customer) as the pickup side of the Send247 delivery quote.
+5. Uses the customer-entered postcode as the recipient side of the Send247 delivery quote.
 4. Calculates the product total.
 5. Calculates the Send247 delivery fee.
 6. Creates a short-lived quote snapshot.
@@ -123,11 +127,9 @@ Delivery pricing is handled by:
 src/server/shop/pricing.ts
 ```
 
-If `SEND247_BOT_API_URL` and `SEND247_PUBLIC_API_KEY` are set, the app calls the Send247 calculate-price endpoint using pickup branch coordinates and recipient coordinates.
+The app always calls the Send247 calculate-price endpoint using the real retailer branch nearest the customer as sender and the recipient's coordinates as drop-off — there is no catalogue-fee fallback. `SEND247_BOT_API_URL` must be set, or delivery pricing throws.
 
-If those env vars are missing, the app falls back to the delivery fees configured in the catalogue. This fallback is useful for local development, but production should use live Send247 pricing.
-
-Items are grouped by fulfilment branch so delivery pricing can account for multiple pickups if needed.
+Items are grouped by resolved pickup branch so delivery pricing can account for multiple pickups when a basket sources items from different retailers/branches.
 
 ## Address Verification
 
@@ -138,9 +140,7 @@ src/server/shop/address.ts
 src/server/shop/security.ts
 ```
 
-The app normalizes postcodes and currently restricts delivery to London postcodes. In production, `GOOGLE_MAPS_SERVER_API_KEY` is required so the server can geocode and verify the delivery address.
-
-In local development only, if no Google Maps key is present, the app falls back to a London coordinate so the checkout flow can be tested without a real geocoding key.
+The app normalizes postcodes and currently restricts delivery to London postcodes. Address verification and geocoding use the same Send247 `search-postcode` endpoint as the delivery address dropdown (`SEND247_BOT_API_URL`) — there is no Google Maps dependency.
 
 ## Stripe Checkout
 
@@ -214,9 +214,8 @@ Required for real production checkout:
 NEXT_PUBLIC_SITE_URL
 SHOP_QUOTE_SIGNING_SECRET
 STRIPE_SECRET_KEY
-ANTHROPIC_API_KEY
+GEMINI_API_KEY
 SHOP_AI_INVENTORY_ENABLED
-GOOGLE_MAPS_SERVER_API_KEY
 SEND247_BOT_API_URL
 SEND247_PUBLIC_API_KEY
 ```
@@ -224,7 +223,7 @@ SEND247_PUBLIC_API_KEY
 Optional or future-facing:
 
 ```text
-ANTHROPIC_MODEL
+GEMINI_MODEL
 DATABASE_URL
 DATABASE_SSL
 SHOP_OPERATIONS_WEBHOOK_URL
@@ -251,11 +250,10 @@ Recommended next operational steps:
 ## Known Limits
 
 1. The current source-store checks depend on the configured catalogue adapters.
-2. Production geocoding requires a working Google Maps server API key.
-3. Live delivery pricing requires Send247 API credentials.
-4. The app does not currently own inventory or reserve stock before payment.
-5. The app does not yet persist paid orders outside Stripe metadata.
-6. Some third-party product image URLs can fail if the retailer blocks hotlinking or changes image paths.
+2. Address verification and live delivery pricing both require working Send247 API credentials.
+3. The app does not currently own inventory or reserve stock before payment.
+4. The app does not yet persist paid orders outside Stripe metadata.
+5. Some third-party product image URLs can fail if the retailer blocks hotlinking or changes image paths.
 
 ## Verification Commands
 

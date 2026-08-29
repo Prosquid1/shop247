@@ -68,6 +68,17 @@ export default async function ProductPage({
       price: (publicProduct.defaultPricePence / 100).toFixed(2),
       availability: "https://schema.org/InStock",
     },
+    ...(typeof publicProduct.ratingAverage === "number" &&
+    typeof publicProduct.ratingCount === "number" &&
+    publicProduct.ratingCount > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: publicProduct.ratingAverage.toFixed(1),
+            reviewCount: publicProduct.ratingCount,
+          },
+        }
+      : {}),
   };
 
   return (

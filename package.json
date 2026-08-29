@@ -11,10 +11,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate": "node scripts/migrate.mjs",
-    "check:production": "node scripts/check-production.mjs"
+    "check:production": "node scripts/check-production.mjs",
+    "catalog:generate": "node scripts/generate-catalog.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.120.0",
+    "@google/genai": "^2.18.0",
     "clsx": "^2.1.1",
     "lucide-react": "0.468.0",
     "motion": "^12.29.2",

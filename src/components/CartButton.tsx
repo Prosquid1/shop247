@@ -7,14 +7,24 @@ import { useEffect, useState } from "react";
 const BASKET_STORAGE_KEY = "send247-store-basket";
 const OPEN_BASKET_STORAGE_KEY = "send247-store-open-basket";
 
-function readBasketCount() {
+type StoredBasketEntry =
+  | number
+  | {
+      quantity?: number;
+    };
+
+function readBasketCount(): number {
   if (typeof window === "undefined") return 0;
 
   try {
     const saved = window.localStorage.getItem(BASKET_STORAGE_KEY);
-    const basket = saved ? (JSON.parse(saved) as Record<string, number>) : {};
+    const basket: Record<string, StoredBasketEntry> = saved
+      ? (JSON.parse(saved) as Record<string, StoredBasketEntry>)
+      : {};
 
-    return Object.values(basket).reduce((total, quantity) => {
+    return Object.values(basket).reduce<number>((total, entry) => {
+      const quantity =
+        typeof entry === "number" ? entry : Number(entry.quantity);
       return total + (Number.isFinite(quantity) ? quantity : 0);
     }, 0);
   } catch {

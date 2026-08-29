@@ -10,24 +10,35 @@ export type ResolvedAddress = {
   lng: number;
 };
 
-type GoogleGeocodeResponse = {
-  status: string;
-  results?: Array<{
-    formatted_address: string;
-    geometry: { location: { lat: number; lng: number } };
-    address_components: Array<{
-      long_name: string;
-      short_name: string;
-      types: string[];
-    }>;
-  }>;
+type Send247AddressResult = {
+  line_1?: string;
+  line_2?: string;
+  line_3?: string;
+  post_town?: string;
+  ward?: string;
+  district?: string;
+  county?: string;
+  postcode?: string;
+  latitude?: number;
+  longitude?: number;
 };
 
-function component(
-  components: NonNullable<GoogleGeocodeResponse["results"]>[number]["address_components"],
-  type: string,
-) {
-  return components.find((item) => item.types.includes(type))?.long_name || "";
+type Send247SearchResponse = {
+  data?: Send247AddressResult[];
+};
+
+function formatAddress(result: Send247AddressResult, fallbackPostcode: string) {
+  return (
+    [
+      result.line_1,
+      result.line_2,
+      result.line_3,
+      result.post_town,
+      result.postcode || fallbackPostcode,
+    ]
+      .filter(Boolean)
+      .join(", ") || fallbackPostcode
+  );
 }
 
 export async function resolveLondonAddress(
@@ -39,55 +50,49 @@ export async function resolveLondonAddress(
     throw new Error("This address is outside our current London delivery area.");
   }
 
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
-  if (!apiKey) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("GOOGLE_MAPS_SERVER_API_KEY is required in production.");
-    }
-    return {
-      formattedAddress: `${addressLine1}, ${normalizedPostcode}`,
-      postcode: normalizedPostcode,
-      city: "London",
-      state: "London",
-      country: "United Kingdom",
-      lat: 51.5074,
-      lng: -0.1278,
-    };
+  const botApiUrl = process.env.SEND247_BOT_API_URL;
+  if (!botApiUrl) {
+    throw new Error("Send247 address lookup is required for delivery pricing.");
   }
 
-  const query = new URLSearchParams({
-    address: `${addressLine1}, ${normalizedPostcode}, United Kingdom`,
-    key: apiKey,
-    components: "country:GB",
-  });
+  const search = normalizedPostcode.replace(/\s+/g, "");
   const response = await fetch(
-    `https://maps.googleapis.com/maps/api/geocode/json?${query.toString()}`,
-    { cache: "no-store" },
+    `${botApiUrl.replace(/\/$/, "")}/utils/search-postcode?search=${encodeURIComponent(search)}`,
+    { cache: "no-store", signal: AbortSignal.timeout(10_000) },
   );
-  const data = (await response.json()) as GoogleGeocodeResponse;
-  const result = data.results?.[0];
+  const data = (await response.json().catch(() => null)) as Send247SearchResponse | null;
+  const results = data?.data;
 
-  if (!response.ok || data.status !== "OK" || !result) {
+  if (!response.ok || !Array.isArray(results) || !results.length) {
     throw new Error("We could not verify this delivery address.");
   }
 
-  const resolvedPostcode = normalizePostcode(
-    component(result.address_components, "postal_code"),
-  );
-  if (!resolvedPostcode || !isLondonPostcode(resolvedPostcode)) {
+  const match =
+    results.find(
+      (item) =>
+        typeof item.latitude === "number" &&
+        typeof item.longitude === "number" &&
+        formatAddress(item, normalizedPostcode)
+          .toLowerCase()
+          .includes(addressLine1.trim().toLowerCase()),
+    ) || results.find((item) => typeof item.latitude === "number" && typeof item.longitude === "number");
+
+  if (!match || typeof match.latitude !== "number" || typeof match.longitude !== "number") {
+    throw new Error("We could not verify this delivery address.");
+  }
+
+  const resolvedPostcode = normalizePostcode(match.postcode || normalizedPostcode);
+  if (!isLondonPostcode(resolvedPostcode)) {
     throw new Error("This address is outside our current London delivery area.");
   }
 
   return {
-    formattedAddress: result.formatted_address,
+    formattedAddress: formatAddress(match, resolvedPostcode),
     postcode: resolvedPostcode,
-    city:
-      component(result.address_components, "postal_town") ||
-      component(result.address_components, "locality") ||
-      "London",
-    state: component(result.address_components, "administrative_area_level_1"),
-    country: component(result.address_components, "country") || "United Kingdom",
-    lat: result.geometry.location.lat,
-    lng: result.geometry.location.lng,
+    city: match.post_town || match.ward || "London",
+    state: match.district || match.county || "Greater London",
+    country: "United Kingdom",
+    lat: match.latitude,
+    lng: match.longitude,
   };
 }
