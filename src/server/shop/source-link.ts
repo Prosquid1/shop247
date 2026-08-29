@@ -111,6 +111,24 @@ function isWeakSourcingQuery(title: string) {
   return meaningfulWords.length < 2;
 }
 
+// General-merchandise UK retailers with physical stores, used to bias a
+// fallback search toward walk-in pickup options for the exact product.
+const PICKUP_QUERY_RETAILERS = ["Argos", "John Lewis", "Currys", "Smyths", "GAME"];
+
+function cleanProductQuery(value: string) {
+  return value
+    .replace(/\|.*$/, "") // drop trailing " | See Price" style suffixes
+    .replace(/[®™]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// When the pasted link is an online-only retailer, re-query Google Shopping for
+// the same product but nudged toward pickup-capable retailers.
+function buildPickupBiasedQuery(productName: string) {
+  return `${cleanProductQuery(productName)} ${PICKUP_QUERY_RETAILERS.join(" ")}`.trim();
+}
+
 type GeminiSourceVerdict = {
   found: boolean;
   candidateIndex?: number;
@@ -444,25 +462,62 @@ export async function sourceProductFromLink(productLink: string) {
     searchQuery = resolvedName;
   }
 
-  const { candidates, rejections } =
-    await searchGoogleShoppingByQueryWithDiagnostics(searchQuery);
+  async function attemptSourcing(query: string) {
+    const { candidates, rejections } =
+      await searchGoogleShoppingByQueryWithDiagnostics(query);
 
-  if (!candidates.length) {
-    throw new Error(explainShoppingCandidateRejections(rejections));
+    if (!candidates.length) {
+      return { candidates, rejections, verdict: undefined, candidateOrder: [] };
+    }
+
+    const verdict = await askGeminiToSource(page, candidates);
+    const candidateOrder = verdict.found
+      ? buildCandidateFallbackOrder(
+          candidates,
+          verdict.candidateIndex,
+          verdict.alternativeCandidateIndexes,
+        )
+      : [];
+
+    return { candidates, rejections, verdict, candidateOrder };
   }
 
-  const verdict = await askGeminiToSource(page, candidates);
-  const candidateOrder = verdict.found
-    ? buildCandidateFallbackOrder(
-        candidates,
-        verdict.candidateIndex,
-        verdict.alternativeCandidateIndexes,
-      )
-    : [];
+  const firstPass = await attemptSourcing(searchQuery);
+  let best = firstPass;
+
+  // If the pasted link is an online-only retailer (e.g. PlayStation Direct),
+  // the exact product exists but no walk-in option surfaced in the general
+  // results. Re-search biased toward pickup retailers for the same product and
+  // let Gemini confirm it is the same item. Disable with
+  // SHOP_PICKUP_FALLBACK_SEARCH=false.
+  const firstChosen = best.candidateOrder[0];
+  if (
+    (!firstChosen || !meetsMinimumProductPrice(firstChosen.pricePence)) &&
+    process.env.SHOP_PICKUP_FALLBACK_SEARCH !== "false"
+  ) {
+    const biasedPass = await attemptSourcing(
+      buildPickupBiasedQuery(firstPass.verdict?.name || searchQuery),
+    );
+    const biasedChosen = biasedPass.candidateOrder[0];
+
+    if (biasedChosen && meetsMinimumProductPrice(biasedChosen.pricePence)) {
+      best = biasedPass;
+    }
+  }
+
+  const verdict = best.verdict;
+  const candidateOrder = best.candidateOrder;
   const chosen = candidateOrder[0];
 
-  if (!chosen || !meetsMinimumProductPrice(chosen.pricePence)) {
-    throw new Error("We could not confidently source this product right now.");
+  if (!chosen || !verdict || !meetsMinimumProductPrice(chosen.pricePence)) {
+    // Give the most specific reason we can.
+    if (!firstPass.candidates.length) {
+      throw new Error(explainShoppingCandidateRejections(firstPass.rejections));
+    }
+
+    throw new Error(
+      "We found this product, but only from online-only retailers we can't collect from in a store, so we can't source it for same-day pickup yet.",
+    );
   }
 
   const now = new Date();
