@@ -8,8 +8,10 @@ import {
   getGeminiClient,
   buildCandidateFallbackOrder,
   explainShoppingCandidateRejections,
+  isKnownOnlineOnlyRetailer,
   resolveDirectRetailerLink,
   resolveProductNameFromUrl,
+  retailerHasLondonPresence,
   searchGoogleShoppingByQueryWithDiagnostics,
   slugify,
   type ShoppingCandidate,
@@ -294,6 +296,7 @@ async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
 function buildSourcingPrompt(
   page: ProductPageSnapshot,
   candidates: ShoppingCandidate[],
+  requirePhysicalPickup: boolean,
 ) {
   const listing = candidates
     .map(
@@ -301,6 +304,15 @@ function buildSourcingPrompt(
         `${index}. "${candidate.title}" — ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)} (${candidate.inShop ? "Google Shopping includes an in-shop hint" : "no in-shop hint from Google Shopping"})`,
     )
     .join("\n");
+
+  const pickupRules = requirePhysicalPickup
+    ? `- You, not the Google Shopping in-shop hint, must decide whether the retailer is suitable for physical pickup.
+- Only accept retailers that operate physical stores where Send247 could realistically send a courier to walk in, pay, and collect the item.
+- Reject online-only retailers, marketplaces, private sellers, dropshippers, or retailers without a realistic UK physical-store pickup route.
+- Add alternativeCandidateIndexes only for other candidates that are the same product and also physical-pickup suitable.`
+    : `- Do NOT judge whether the retailer has a physical shop; a separate step verifies that. Focus only on product match.
+- Still reject online marketplaces and resellers of used goods (e.g. eBay, Amazon Marketplace sellers, Back Market), private sellers, and rental/subscription listings.
+- Add alternativeCandidateIndexes for every other candidate that is genuinely the same product, sold new, ordered best match first.`;
 
   return `You are helping Send247 source a product from real Google Shopping results for same-day London pickup and delivery.
 
@@ -313,12 +325,9 @@ Google Shopping candidates:
 ${listing}
 
 Rules:
-- Select the candidate that best matches the pasted product.
+- Select the candidate that best matches the pasted product (correct model and variant).
 - It must be a real product, sold new, priced at £${MIN_PRODUCT_PRICE_PENCE / 100} or more.
-- You, not the Google Shopping in-shop hint, must decide whether the retailer is suitable for physical pickup.
-- Only accept retailers that operate physical stores where Send247 could realistically send a courier to walk in, pay, and collect the item.
-- Reject online-only retailers, marketplaces, private sellers, dropshippers, or retailers without a realistic UK physical-store pickup route.
-- Add alternativeCandidateIndexes only for other candidates that are the same product and also physical-pickup suitable.
+${pickupRules}
 - Do not invent any price, URL, retailer, or stock status.
 - If none match, return found false.
 
@@ -338,10 +347,11 @@ Return exactly this JSON:
 async function askGeminiToSource(
   page: ProductPageSnapshot,
   candidates: ShoppingCandidate[],
+  { requirePhysicalPickup = true }: { requirePhysicalPickup?: boolean } = {},
 ) {
   const response = await getGeminiClient().models.generateContent({
     model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-    contents: buildSourcingPrompt(page, candidates),
+    contents: buildSourcingPrompt(page, candidates, requirePhysicalPickup),
     config: {
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
@@ -505,9 +515,52 @@ export async function sourceProductFromLink(productLink: string) {
     }
   }
 
-  const verdict = best.verdict;
-  const candidateOrder = best.candidateOrder;
-  const chosen = candidateOrder[0];
+  let verdict = best.verdict;
+  let candidateOrder = best.candidateOrder;
+  let chosen = candidateOrder[0];
+
+  // Maps-verified pickup fallback. Mainstream-retailer heuristics miss
+  // specialist shops (e.g. African/Caribbean grocers) that Google Shopping
+  // returns but that aren't on the pickup allowlist. When nothing qualified
+  // above, ask Gemini for same-product candidates without the store judgement,
+  // then confirm walk-in capability with Google Maps (ground truth for a real
+  // London branch). Disable with SHOP_MAPS_PICKUP_VERIFICATION=false.
+  if (
+    (!chosen || !verdict || !meetsMinimumProductPrice(chosen.pricePence)) &&
+    firstPass.candidates.length > 0 &&
+    process.env.SHOP_MAPS_PICKUP_VERIFICATION !== "false"
+  ) {
+    const productVerdict = await askGeminiToSource(page, firstPass.candidates, {
+      requirePhysicalPickup: false,
+    });
+
+    if (productVerdict.found) {
+      const sameProductOrder = buildCandidateFallbackOrder(
+        firstPass.candidates,
+        productVerdict.candidateIndex,
+        productVerdict.alternativeCandidateIndexes,
+      ).filter(
+        (candidate) =>
+          meetsMinimumProductPrice(candidate.pricePence) &&
+          !isKnownOnlineOnlyRetailer(candidate.source),
+      );
+
+      // Verify walk-in capability for the top same-product retailers, keeping
+      // only those with a real London branch. Stop once we have a primary.
+      const verified: ShoppingCandidate[] = [];
+      for (const candidate of sameProductOrder.slice(0, 4)) {
+        if (await retailerHasLondonPresence(candidate.source)) {
+          verified.push(candidate);
+        }
+      }
+
+      if (verified[0]) {
+        verdict = productVerdict;
+        candidateOrder = verified;
+        chosen = verified[0];
+      }
+    }
+  }
 
   if (!chosen || !verdict || !meetsMinimumProductPrice(chosen.pricePence)) {
     // Give the most specific reason we can.
@@ -520,13 +573,14 @@ export async function sourceProductFromLink(productLink: string) {
     );
   }
 
+  const sourcedVerdict = verdict;
   const now = new Date();
   const candidateSources = await Promise.all(
     candidateOrder.map(async (candidate, index) =>
       sourcedCandidateFromShoppingCandidate(
         candidate,
         await resolveDirectRetailerLink(candidate),
-        index === 0 ? verdict.evidence : undefined,
+        index === 0 ? sourcedVerdict.evidence : undefined,
       ),
     ),
   );

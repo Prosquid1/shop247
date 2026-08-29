@@ -390,31 +390,37 @@ Respond with ONLY this JSON and nothing else:
 If you cannot confidently identify the product, respond:
 {"found": false}`;
 
-  try {
-    const response = await getGeminiClient().models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0.1,
-        maxOutputTokens: 512,
-        abortSignal: AbortSignal.timeout(20_000),
-      },
-    });
+  // Grounded responses are non-deterministic — the model sometimes returns
+  // "found: false" for a link it identifies cleanly on the next try — so make a
+  // second attempt before giving up.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await getGeminiClient().models.generateContent({
+        model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+          temperature: 0.1,
+          maxOutputTokens: 512,
+          abortSignal: AbortSignal.timeout(20_000),
+        },
+      });
 
-    const text = response.text?.trim();
-    if (!text) return null;
-
-    const parsed = extractJson<UrlProductResolution>(text);
-    if (!parsed.found || !parsed.productName) return null;
-
-    const name = parsed.productName.trim();
-    return name.length >= 3 ? name.slice(0, 180) : null;
-  } catch {
-    // Grounding may be unavailable or the request may fail; let the caller fall
-    // back to its normal "could not identify" handling.
-    return null;
+      const text = response.text?.trim();
+      if (text) {
+        const parsed = extractJson<UrlProductResolution>(text);
+        const name = parsed.found ? parsed.productName?.trim() : undefined;
+        if (name && name.length >= 3) {
+          return name.slice(0, 180);
+        }
+      }
+    } catch {
+      // Grounding may be unavailable or the request may fail; try again, then
+      // let the caller fall back to its normal "could not identify" handling.
+    }
   }
+
+  return null;
 }
 
 // Google Shopping is the real source of candidate listings. Gemini is shown
@@ -556,22 +562,90 @@ function isLikelyRetailerBranch(result: SerpApiMapsResult, retailerName: string)
     .some((word) => title.includes(word));
 }
 
+// Generic e-commerce/grocery words that don't identify a specific shop, so they
+// must not, on their own, count as a branch-name match.
+const GENERIC_RETAILER_WORDS = new Set([
+  "online",
+  "store",
+  "stores",
+  "shop",
+  "shops",
+  "food",
+  "foods",
+  "market",
+  "supermarket",
+  "grocery",
+  "groceries",
+  "uk",
+  "gb",
+  "ltd",
+  "limited",
+  "the",
+  "and",
+  "mini",
+  "direct",
+  "international",
+  "wholesale",
+  "retail",
+]);
+
+function distinctiveRetailerTokens(retailerName: string) {
+  return retailerName
+    .toLowerCase()
+    .replace(/\.(co\.uk|com|uk|net)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((word) => word.length >= 4 && !GENERIC_RETAILER_WORDS.has(word));
+}
+
+// Strict match for confirming a real physical branch: at least one distinctive
+// brand token from the retailer name must appear in the map result's title
+// (compared with punctuation/spacing removed, so "Abiglobalfoods" matches
+// "Abiglobal Foods"). Prevents accepting an unrelated shop as a false positive.
+function isStrictRetailerBranch(result: SerpApiMapsResult, retailerName: string) {
+  const normalizedTitle = (result.title || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+  if (!normalizedTitle) return false;
+
+  const tokens = distinctiveRetailerTokens(retailerName);
+  return tokens.some((token) => normalizedTitle.includes(token));
+}
+
 // We don't own inventory, so the courier is sent to collect from whichever
 // real branch of the winning retailer is nearest the customer — not a
 // generic fallback address. Uses the same SerpApi account as the shopping
 // search, biased toward the customer's coordinates via `ll`.
-export async function findNearestBranch(retailerName: string, postcode: string) {
+// Central London, used to check whether a retailer has any physical London
+// branch before we know the customer's exact postcode.
+const CENTRAL_LONDON = { lat: 51.5074, lng: -0.1278 };
+
+export type RetailerBranch = {
+  name: string;
+  street: string;
+  city: string;
+  state: string;
+  country: string;
+  postcode: string;
+  lat: number;
+  lng: number;
+};
+
+async function queryNearestBranch(
+  retailerName: string,
+  lat: number,
+  lng: number,
+  { strict = false }: { strict?: boolean } = {},
+): Promise<RetailerBranch | null> {
   const apiKey = process.env.SERPAPI_API_KEY;
   if (!apiKey) {
     throw new Error("SERPAPI_API_KEY is required to locate a retailer branch.");
   }
 
-  const customer = await resolveLondonAddress(postcode, postcode);
-
   const params = new URLSearchParams({
     engine: "google_maps",
     q: retailerName,
-    ll: `@${customer.lat},${customer.lng},14z`,
+    ll: `@${lat},${lng},14z`,
     google_domain: "google.co.uk",
     hl: "en",
     gl: "uk",
@@ -584,21 +658,32 @@ export async function findNearestBranch(retailerName: string, postcode: string) 
   });
 
   if (!response.ok) {
-    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+    return null;
   }
 
   const data = (await response.json()) as SerpApiMapsResponse;
-  const nearest =
-    data.local_results?.find((result) =>
-      isLikelyRetailerBranch(result, retailerName),
-    ) || data.local_results?.[0];
-  const lat = nearest?.gps_coordinates?.latitude;
-  const lng = nearest?.gps_coordinates?.longitude;
+  // Strict presence checks must match the retailer name; lenient lookups (a
+  // retailer already known to be walk-in) fall back to the nearest result.
+  const nearest = strict
+    ? data.local_results?.find((result) =>
+        isStrictRetailerBranch(result, retailerName),
+      )
+    : data.local_results?.find((result) =>
+        isLikelyRetailerBranch(result, retailerName),
+      ) || data.local_results?.[0];
+  const branchLat = nearest?.gps_coordinates?.latitude;
+  const branchLng = nearest?.gps_coordinates?.longitude;
   const address = nearest?.address;
   const postcodeMatch = address?.match(UK_POSTCODE_PATTERN);
 
-  if (!nearest || !address || typeof lat !== "number" || typeof lng !== "number" || !postcodeMatch) {
-    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+  if (
+    !nearest ||
+    !address ||
+    typeof branchLat !== "number" ||
+    typeof branchLng !== "number" ||
+    !postcodeMatch
+  ) {
+    return null;
   }
 
   return {
@@ -608,9 +693,39 @@ export async function findNearestBranch(retailerName: string, postcode: string) 
     state: "Greater London",
     country: "United Kingdom",
     postcode: postcodeMatch[0].toUpperCase(),
-    lat,
-    lng,
+    lat: branchLat,
+    lng: branchLng,
   };
+}
+
+export async function findNearestBranch(retailerName: string, postcode: string) {
+  const customer = await resolveLondonAddress(postcode, postcode);
+  const branch = await queryNearestBranch(retailerName, customer.lat, customer.lng);
+
+  if (!branch) {
+    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+  }
+
+  return branch;
+}
+
+// Ground-truth walk-in check: does the retailer operate a physical branch in
+// London at all? Used at sourcing time (before we know the customer postcode)
+// to accept specialist retailers — e.g. grocers — that aren't on the mainstream
+// pickup allowlist but do run real shops, and to reject purely online ones.
+export async function retailerHasLondonPresence(
+  retailerName: string,
+): Promise<RetailerBranch | null> {
+  try {
+    return await queryNearestBranch(
+      retailerName,
+      CENTRAL_LONDON.lat,
+      CENTRAL_LONDON.lng,
+      { strict: true },
+    );
+  } catch {
+    return null;
+  }
 }
 
 function buildValidationPrompt(product: Product, candidates: ShoppingCandidate[]) {
