@@ -1699,6 +1699,7 @@ body {
 }
 
 .sourced-result-card {
+  position: relative;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr) auto;
   align-items: center;
@@ -1708,6 +1709,26 @@ body {
   background: white;
   padding: 14px;
   box-shadow: 0 20px 54px rgba(15, 23, 42, 0.07);
+}
+
+.sourced-result-dismiss {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--shop-line);
+  background: var(--shop-surface, #f8fafc);
+  color: var(--shop-muted, #64748b);
+  cursor: pointer;
+}
+
+.sourced-result-dismiss:hover {
+  color: var(--shop-text);
 }
 
 .sourced-result-image {

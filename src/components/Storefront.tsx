@@ -25,7 +25,11 @@ import { useEffect, useMemo, useState, useTransition, type FormEvent } from "rea
 import CartButton from "@/components/CartButton";
 import Header from "@/components/Header";
 import { formatPounds } from "@/lib/shop/money";
-import { rememberSourcedProduct } from "@/lib/shop/sourced";
+import {
+  clearLastSourcedProduct,
+  getLastSourcedProduct,
+  rememberSourcedProduct,
+} from "@/lib/shop/sourced";
 
 type Product = {
   id: string;
@@ -392,6 +396,15 @@ export default function Storefront({ products }: { products: Product[] }) {
     queueMicrotask(() => setBasketOpen(true));
     window.localStorage.removeItem("send247-store-open-basket");
   }, [basketHydrated]);
+
+  useEffect(() => {
+    // Restore the most recently sourced item so its result card is still here
+    // after the visitor opens its detail page and comes back to the storefront.
+    const lastSourced = getLastSourcedProduct();
+    if (lastSourced) {
+      queueMicrotask(() => setSourcedProduct(lastSourced));
+    }
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -869,6 +882,18 @@ export default function Storefront({ products }: { products: Product[] }) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3 }}
             >
+              <button
+                type="button"
+                className="sourced-result-dismiss"
+                aria-label="Dismiss sourced item"
+                onClick={() => {
+                  setSourcedProduct(null);
+                  setSourceMessage(null);
+                  clearLastSourcedProduct();
+                }}
+              >
+                <X size={16} />
+              </button>
               <Link
                 className="sourced-result-image"
                 href={`/shop/sourced/${sourcedProduct.slug}`}

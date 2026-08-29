@@ -25,6 +25,7 @@ export type SourcedProduct = {
 };
 
 const SOURCED_PRODUCTS_KEY = "send247-sourced-products";
+const LAST_SOURCED_KEY = "send247-last-sourced";
 const MAX_REMEMBERED = 24;
 
 function readMap(): Record<string, SourcedProduct> {
@@ -54,6 +55,7 @@ export function rememberSourcedProduct(product: SourcedProduct) {
     }
 
     window.localStorage.setItem(SOURCED_PRODUCTS_KEY, JSON.stringify(map));
+    window.localStorage.setItem(LAST_SOURCED_KEY, product.slug);
   } catch {
     // Ignore storage failures (private mode, quota, disabled storage).
   }
@@ -61,4 +63,27 @@ export function rememberSourcedProduct(product: SourcedProduct) {
 
 export function getSourcedProduct(slug: string): SourcedProduct | null {
   return readMap()[slug] || null;
+}
+
+// The most recently sourced product, so the storefront can restore its result
+// card when the visitor returns from a detail page instead of losing it.
+export function getLastSourcedProduct(): SourcedProduct | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const slug = window.localStorage.getItem(LAST_SOURCED_KEY);
+    return slug ? getSourcedProduct(slug) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLastSourcedProduct() {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.removeItem(LAST_SOURCED_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
 }

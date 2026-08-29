@@ -158,7 +158,7 @@ export default function ProductDetail({
         </div>
         <div className="detail-copy">
           <p className="detail-breadcrumb">
-            Electronics / {product.category} / {product.name}
+            Shop / {product.category} / {product.name}
           </p>
           <h1>{product.name}</h1>
           <p>{product.description}</p>
