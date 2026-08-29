@@ -4,6 +4,8 @@ A curated London storefront for products discovered from current London availabi
 
 For the fuller business and technical explanation, see [docs/app-overview.md](docs/app-overview.md).
 
+**Handover docs:** [docs/HANDOVER-BUSINESS.md](docs/HANDOVER-BUSINESS.md) (owners/operators) and [docs/HANDOVER-TECH.md](docs/HANDOVER-TECH.md) (engineers — includes the full environment-variable reference).
+
 ## Local setup
 
 ```bash
