@@ -39,6 +39,8 @@ If none of that yields a genuine walk-in option, the customer gets a **clear, sp
 ## 5. What's automated vs. still manual
 - **Automated:** product identification, finding a real shop, live-ish price, delivery pricing, payment, and the customer-facing "order confirmed" flow.
 - **Still human/operational:** after payment, a courier confirms the item is actually on the shelf, buys it, and delivers. If something is out of stock in person, ops handles the exception.
+- **Closed shops are blocked automatically.** We read each store's real opening hours live from Google (not a fixed rule) and prefer an open branch; if the only pickup shop is shut, the customer can't check out and is told when it reopens — so nobody pays for something we can't collect tonight.
+- **Consent before payment.** The customer must tick a box confirming how it works (best-effort same-day, in-store stock, London-only, goods+delivery total, not a refundable pre-order). That agreement — its exact wording and timestamp — is stored on the Stripe payment, so if a charge is disputed we can show they were told.
 
 ## 6. Honest limitations to know
 - **Stock isn't guaranteed in real time.** We confirm a shop *sells* the item and *has a branch nearby* — not that that branch has one on the shelf this minute. The courier confirms at pickup, so an occasional substitution/refund can happen.

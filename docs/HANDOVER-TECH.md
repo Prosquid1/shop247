@@ -75,6 +75,8 @@ The result is a signed, 30-minute **sourceToken** carrying the primary retailer 
 
 ---
 
+**Store opening hours (never hardcoded):** the branch lookup (`queryNearestBranch`) reads each branch's live Google Maps `open_state`; `isBranchOpenNow` interprets it. At availability/quote time the code prefers an open branch and, if the only option is closed, blocks with the reopen time (`SHOP_STORE_HOURS_CHECK`, default on; unknown hours fail open so we never wrongly block). Applies to both sourced and catalogue products.
+
 ## 4. Quote → Checkout
 
 1. `/api/shop/quote` re-checks each item's stock/price, resolves the retailer branch as sender, calls the Send247 pricing API (`SEND247_BOT_API_URL` → `/api/v2/utils/calculate-price`) for the delivery fee, and returns an HMAC-signed quote valid 2 minutes (`SHOP_QUOTE_SIGNING_SECRET`).
@@ -82,6 +84,8 @@ The result is a signed, 30-minute **sourceToken** carrying the primary retailer 
 3. Stripe redirects to `/?checkout=success|cancelled`; the storefront clears the basket and shows confirmation.
 
 Tokens are signed with HMAC-SHA256 (`security.ts`). Sourced-product tokens use `SHOP_SOURCE_SIGNING_SECRET`; quote tokens use `SHOP_QUOTE_SIGNING_SECRET`.
+
+**Checkout consent:** a mandatory checkbox above Pay gates checkout (client `canStartCheckout` + server schema requires `consent.accepted === true`). The agreed terms — version, full text, timestamp — are written to the Stripe **session and payment-intent metadata** (`consent_version`, `consent_accepted_at`, `consent_text`) so there's durable evidence for chargeback/dispute defence. Wording lives in `CHECKOUT_CONSENT_TEXT`/`CHECKOUT_CONSENT_VERSION` in `Storefront.tsx` — bump the version when the text changes.
 
 ---
 
@@ -129,6 +133,7 @@ Tokens are signed with HMAC-SHA256 (`security.ts`). Sourced-product tokens use `
 | `SHOP_SCRAPER_ENDPOINT` | Scraper base URL that accepts `?url=` (ScraperAPI-style). |
 | `SHOP_SCRAPER_API_KEY` | Scraper provider key (appended as `api_key`). |
 | `SHOP_SCRAPER_RENDER` | `true` to ask the scraper to JS-render the page. |
+| `SHOP_STORE_HOURS_CHECK` | `false` disables blocking checkout when the pickup store is closed (live Google Maps hours). On by default. |
 
 ### Delivery / Send247
 | Var | Meaning |

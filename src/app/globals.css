@@ -1772,6 +1772,29 @@ body {
   text-decoration: underline;
 }
 
+.consent-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--shop-line);
+  border-radius: 14px;
+  background: var(--shop-surface, #f8fafc);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--shop-text);
+  cursor: pointer;
+}
+
+.consent-check input {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  cursor: pointer;
+  accent-color: var(--shop-green);
+}
+
 .detail-specs {
   display: grid;
   gap: 0;

@@ -15,6 +15,14 @@ export const revalidate = 0;
 
 const checkoutRequestSchema = z.object({
   quoteToken: z.string().min(20),
+  // Recorded on the Stripe session + payment intent as evidence the customer
+  // agreed to the terms before paying (for chargeback/dispute defence).
+  consent: z.object({
+    accepted: z.literal(true),
+    version: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1).max(1000),
+    acceptedAt: z.string().datetime(),
+  }),
   customer: z.object({
     name: z.string().trim().min(2).max(120),
     phone: z.string().trim().min(7).max(30),
@@ -248,6 +256,11 @@ export async function POST(request: Request) {
     lat: resolvedAddress.lat,
     lng: resolvedAddress.lng,
   };
+  const consentMetadata = {
+    consent_version: parsed.data.consent.version,
+    consent_accepted_at: parsed.data.consent.acceptedAt,
+    consent_text: parsed.data.consent.text.slice(0, 480),
+  };
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
@@ -289,6 +302,7 @@ export async function POST(request: Request) {
       product_total_pence: String(quote.productTotalPence),
       delivery_fee_pence: String(quote.deliveryFeePence),
       total_pence: String(quote.totalPence),
+      ...consentMetadata,
       ...chunkMetadata("items_json", itemMetadata),
       ...chunkMetadata("delivery_json", deliveryMetadata),
     },
@@ -298,6 +312,7 @@ export async function POST(request: Request) {
         quote_id: quote.id,
         delivery_postcode: resolvedAddress.postcode,
         total_pence: String(quote.totalPence),
+        ...consentMetadata,
       },
     },
     success_url: `${siteUrl}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,

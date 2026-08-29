@@ -116,6 +116,12 @@ type AddressOption = {
 type SortMode = "featured" | "price-low" | "price-high";
 type FeedbackTone = "success" | "warning" | "danger" | "info";
 
+// Bump the version whenever the wording changes, so each order records which
+// terms the customer actually agreed to.
+const CHECKOUT_CONSENT_VERSION = "2026-08-29";
+const CHECKOUT_CONSENT_TEXT =
+  "I understand Send247 buys these items from a shop on my behalf and delivers them. Same-day delivery is best-effort, within London, and only while the pickup store is open. If an item turns out to be unavailable in store, I'll be offered an alternative or refunded. The total charged covers the goods plus the delivery fee, and this is not a refundable pre-order.";
+
 function isLikelyUkPostcode(value: string) {
   return /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(value.trim());
 }
@@ -216,6 +222,7 @@ export default function Storefront({ products }: { products: Product[] }) {
     note: "",
   });
   const [isPending, startTransition] = useTransition();
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [checkoutAttemptId, setCheckoutAttemptId] = useState(() =>
     createCheckoutAttemptId(),
   );
@@ -242,7 +249,8 @@ export default function Storefront({ products }: { products: Product[] }) {
     Boolean(checkoutDetails.phone.trim()) &&
     Boolean(checkoutDetails.addressLine1.trim()) &&
     Boolean(selectedAddress) &&
-    Boolean(postcode.trim());
+    Boolean(postcode.trim()) &&
+    consentAccepted;
 
   const filteredProducts = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -591,6 +599,7 @@ export default function Storefront({ products }: { products: Product[] }) {
   function continueShopping() {
     setCheckoutComplete(false);
     setBasketOpen(false);
+    setConsentAccepted(false);
     setCheckoutAttemptId(createCheckoutAttemptId());
   }
 
@@ -703,6 +712,12 @@ export default function Storefront({ products }: { products: Product[] }) {
       return;
     }
 
+    if (!consentAccepted) {
+      setMessageTone("warning");
+      setMessage("Please tick the box to confirm you understand how it works.");
+      return;
+    }
+
     startTransition(async () => {
       setMessage(null);
 
@@ -714,6 +729,12 @@ export default function Storefront({ products }: { products: Product[] }) {
         },
         body: JSON.stringify({
           quoteToken: quote.quoteToken,
+          consent: {
+            accepted: true,
+            version: CHECKOUT_CONSENT_VERSION,
+            text: CHECKOUT_CONSENT_TEXT,
+            acceptedAt: new Date().toISOString(),
+          },
           customer: {
             name: checkoutDetails.name,
             phone: checkoutDetails.phone,
@@ -1359,6 +1380,19 @@ export default function Storefront({ products }: { products: Product[] }) {
                     <p className={`drawer-message is-${messageTone}`}>
                       {message}
                     </p>
+                  )}
+
+                  {quote && (
+                    <label className="consent-check">
+                      <input
+                        type="checkbox"
+                        checked={consentAccepted}
+                        onChange={(event) =>
+                          setConsentAccepted(event.target.checked)
+                        }
+                      />
+                      <span>{CHECKOUT_CONSENT_TEXT}</span>
+                    </label>
                   )}
 
                   <button

@@ -541,11 +541,35 @@ type SerpApiMapsResult = {
   gps_coordinates?: { latitude?: number; longitude?: number };
   type?: string;
   distance?: string;
+  open_state?: string;
+  hours?: string;
+  operating_hours?: Record<string, string>;
 };
 
 type SerpApiMapsResponse = {
   local_results?: SerpApiMapsResult[];
 };
+
+// Interpret Google Maps' human-readable open_state ("Open ⋅ Closes 6 PM",
+// "Closed ⋅ Opens 11 am Sun", "Opens 9 AM") into a tri-state. Returns undefined
+// when Google gives no readable state, so callers can fail open rather than
+// wrongly block a purchase on missing data.
+export function isBranchOpenNow(openState?: string): boolean | undefined {
+  if (!openState) return undefined;
+
+  const state = openState.trim().toLowerCase();
+  if (state.startsWith("open") || state.startsWith("closing")) return true;
+  if (
+    state.startsWith("closed") ||
+    state.startsWith("opens") ||
+    state.startsWith("temporarily closed") ||
+    state.startsWith("permanently closed")
+  ) {
+    return false;
+  }
+
+  return undefined;
+}
 
 const UK_POSTCODE_PATTERN = /[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i;
 
@@ -629,6 +653,10 @@ export type RetailerBranch = {
   postcode: string;
   lat: number;
   lng: number;
+  // Live Google Maps opening state for this branch (e.g. "Open ⋅ Closes 6 PM",
+  // "Closed ⋅ Opens 11 am Sun"); undefined when Google gives none.
+  openState?: string;
+  openNow?: boolean;
 };
 
 async function queryNearestBranch(
@@ -686,6 +714,8 @@ async function queryNearestBranch(
     return null;
   }
 
+  const openState = nearest.open_state || nearest.hours;
+
   return {
     name: nearest.title || retailerName,
     street: address,
@@ -695,6 +725,8 @@ async function queryNearestBranch(
     postcode: postcodeMatch[0].toUpperCase(),
     lat: branchLat,
     lng: branchLng,
+    openState: openState || undefined,
+    openNow: isBranchOpenNow(openState),
   };
 }
 
@@ -829,10 +861,21 @@ export async function checkGeminiInventory(
 
   if (postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true") {
     chosen = undefined;
+    const enforceStoreHours = process.env.SHOP_STORE_HOURS_CHECK !== "false";
+    let closedBranch: RetailerBranch | undefined;
 
     for (const candidate of candidateOrder) {
       try {
-        branch = await findNearestBranch(candidate.source, postcode);
+        const found = await findNearestBranch(candidate.source, postcode);
+
+        // A closed store can't be walked into for same-day pickup: prefer an
+        // open branch, and only fall back to explaining a closed one.
+        if (enforceStoreHours && found.openNow === false) {
+          closedBranch ??= found;
+          continue;
+        }
+
+        branch = found;
         chosen = candidate;
         break;
       } catch {
@@ -841,6 +884,12 @@ export async function checkGeminiInventory(
     }
 
     if (!chosen) {
+      if (closedBranch) {
+        throw new Error(
+          `${product.name} is only available to collect from a store that is closed right now (${closedBranch.openState}). Please order during opening hours.`,
+        );
+      }
+
       throw new Error(
         `No physical pickup branch found near this postcode for ${product.name}.`,
       );

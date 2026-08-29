@@ -14,6 +14,7 @@ import {
   retailerHasLondonPresence,
   searchGoogleShoppingByQueryWithDiagnostics,
   slugify,
+  type RetailerBranch,
   type ShoppingCandidate,
 } from "./providers/gemini-search";
 import { meetsMinimumProductPrice, MIN_PRODUCT_PRICE_PENCE } from "./product-policy";
@@ -837,12 +838,28 @@ export async function checkSourceProductAvailability(
     pickupSources[0] || primarySource;
   let branch: Awaited<ReturnType<typeof findNearestBranch>> | undefined;
 
+  const enforceStoreHours = process.env.SHOP_STORE_HOURS_CHECK !== "false";
+
   if (postcode && process.env.SHOP_SKIP_AVAILABILITY_CHECK !== "true") {
     selectedSource = undefined;
+    let closedBranch:
+      | { source: SourcedRetailerCandidate; branch: RetailerBranch }
+      | undefined;
 
     for (const pickupSource of pickupSources) {
       try {
-        branch = await findNearestBranch(pickupSource.retailerName, postcode);
+        const found = await findNearestBranch(pickupSource.retailerName, postcode);
+
+        // A courier has to walk in and buy, so a store that is closed now can't
+        // fulfil a same-day order. Prefer an open branch; remember the first
+        // closed one only to explain why if nothing is open. openNow is left
+        // undefined when Google gives no hours, and we do not block on unknowns.
+        if (enforceStoreHours && found.openNow === false) {
+          closedBranch ??= { source: pickupSource, branch: found };
+          continue;
+        }
+
+        branch = found;
         selectedSource = pickupSource;
         break;
       } catch {
@@ -851,6 +868,12 @@ export async function checkSourceProductAvailability(
     }
 
     if (!selectedSource) {
+      if (closedBranch) {
+        throw new Error(
+          `The nearest ${tidyRetailerName(closedBranch.source.retailerName)} is closed right now (${closedBranch.branch.openState}). Same-day pickup isn't available until it reopens — please order during opening hours.`,
+        );
+      }
+
       throw new Error(
         "We could not find a physical pickup branch for this sourced item near your delivery postcode.",
       );
