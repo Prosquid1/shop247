@@ -444,7 +444,7 @@ export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) 
   });
 
   const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(15_000),
     cache: "no-store",
   });
 

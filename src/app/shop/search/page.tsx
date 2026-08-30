@@ -16,6 +16,36 @@ import {
 
 type LoadState = "idle" | "loading" | "done" | "error";
 
+// Cache results per query for the session so returning from a product detail
+// page restores them instantly instead of re-running a slow, paid search.
+const CACHE_PREFIX = "send247-search:";
+const CACHE_TTL_MS = 20 * 60 * 1000;
+
+function readSearchCache(query: string): SourcedProduct[] | null {
+  try {
+    const raw = sessionStorage.getItem(CACHE_PREFIX + query.toLowerCase());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; products?: SourcedProduct[] };
+    if (!parsed?.products || Date.now() - (parsed.at || 0) > CACHE_TTL_MS) {
+      return null;
+    }
+    return parsed.products;
+  } catch {
+    return null;
+  }
+}
+
+function writeSearchCache(query: string, products: SourcedProduct[]) {
+  try {
+    sessionStorage.setItem(
+      CACHE_PREFIX + query.toLowerCase(),
+      JSON.stringify({ at: Date.now(), products }),
+    );
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<SourcedProduct[]>([]);
@@ -29,6 +59,14 @@ export default function SearchPage() {
 
     if (q.length < 2) {
       setProducts([]);
+      setState("done");
+      return;
+    }
+
+    const cached = readSearchCache(q);
+    if (cached) {
+      cached.forEach((product) => rememberSourcedProduct(product));
+      setProducts(cached);
       setState("done");
       return;
     }
@@ -51,6 +89,7 @@ export default function SearchPage() {
         const found = (data?.products || []) as SourcedProduct[];
         found.forEach((product) => rememberSourcedProduct(product));
         setProducts(found);
+        writeSearchCache(q, found);
         setState("done");
       })
       .catch(() => {

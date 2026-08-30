@@ -42,14 +42,21 @@ export async function GET(request: Request) {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const isTimeout =
+      (error as { name?: string })?.name === "TimeoutError" ||
+      /abort|timed?\s?out|timeout/i.test(message);
+
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "We could not run that search right now.",
+        error: isTimeout
+          ? "Search is taking longer than usual. Please try again."
+          : message || "We could not run that search right now.",
       },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
+      {
+        status: isTimeout ? 504 : 502,
+        headers: { "Cache-Control": "no-store" },
+      },
     );
   }
 }

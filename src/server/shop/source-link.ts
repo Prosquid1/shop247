@@ -847,16 +847,23 @@ If none match, return {"results":[]}.`;
 }
 
 async function askGeminiToSearch(query: string, candidates: ShoppingCandidate[]) {
-  const response = await getGeminiClient().models.generateContent({
-    model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-    contents: buildSearchPrompt(query, candidates),
-    config: {
-      maxOutputTokens: 8192,
-      responseMimeType: "application/json",
-      temperature: 0.1,
-    },
-  });
-  const text = response.text?.trim();
+  let text: string | undefined;
+  try {
+    const response = await getGeminiClient().models.generateContent({
+      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+      contents: buildSearchPrompt(query, candidates),
+      config: {
+        maxOutputTokens: 8192,
+        responseMimeType: "application/json",
+        temperature: 0.1,
+        abortSignal: AbortSignal.timeout(25_000),
+      },
+    });
+    text = response.text?.trim();
+  } catch {
+    // A slow/failed validation shouldn't crash the search with a raw abort.
+    return { results: [] } satisfies SearchResultVerdict;
+  }
 
   if (!text) return { results: [] } satisfies SearchResultVerdict;
 
