@@ -5,11 +5,11 @@ A plain-language overview for owners and operators. The engineering detail is in
 ---
 
 ## 1. The idea in one line
-A London storefront where customers buy a product — either from our curated list **or by pasting any product link** — and a Send247 courier collects it from a real shop and delivers it in about **2 hours**. We hold **no stock**.
+A London storefront where customers buy a product — from our curated list, by **searching for anything**, or by **pasting any product link** — and a Send247 courier collects it from a real shop and delivers it in about **2 hours**. We hold **no stock**.
 
 ## 2. How it works for the customer
-1. They browse our products, **or** paste a link to something they want (e.g. an Argos, Currys, PlayStation, or grocery product page).
-2. The app figures out a real shop that sells that exact item and can be walked into.
+1. They browse our products, **search for anything** (e.g. "air fryer"), **or** paste a link to something they want (e.g. an Argos, Currys, PlayStation, or grocery product page).
+2. **Search** shows a page of real products we can source for them from walk-in shops — even things not in our catalogue — each ready to add to the basket. A **pasted link** finds a real shop that sells that exact item and can be walked into.
 3. They enter their London delivery postcode and pick their address.
 4. They see one total: **the goods + the Send247 delivery fee**.
 5. They pay by card (Stripe). A courier then buys the item in-store and delivers it.
