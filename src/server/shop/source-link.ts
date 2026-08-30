@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 
 import { z } from "zod";
 
@@ -8,6 +10,7 @@ import {
   getGeminiClient,
   buildCandidateFallbackOrder,
   explainShoppingCandidateRejections,
+  geminiTimeoutMs,
   isKnownOnlineOnlyRetailer,
   resolveDirectRetailerLink,
   resolveProductNameFromUrl,
@@ -403,8 +406,111 @@ async function fetchViaScraper(url: string): Promise<string | null> {
   }
 }
 
+const BROWSER_FETCH_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// Headless-browser fallback (route "C") for pages a plain fetch can't read:
+// retailers that 403 datacenter IPs (e.g. Argos), Cloudflare interstitials, or
+// listings whose <title>/og: tags are only filled in by client-side JS. Off by
+// default — enable with SHOP_BROWSER_FETCH_ENABLED=true on a host that can run
+// Chromium (i.e. not Vercel serverless). Requires the optional `playwright`
+// dependency plus `npx playwright install chromium`.
+//
+// The context is *persistent*: cookies and cache live in a user-data dir on
+// disk (SHOP_BROWSER_PROFILE_DIR, default <tmp>/send247-sourcing-browser-
+// profile) and survive process restarts, so a Cloudflare / bot-management
+// clearance already earned (cf_clearance, __cf_bm) is reused instead of every
+// fetch arriving cold and tripping a fresh challenge. One context is shared
+// across all sourcing requests; each fetch runs in its own page (tab).
+// NOTE: Chromium locks the profile dir, so only one process may use a given
+// SHOP_BROWSER_PROFILE_DIR at a time — give clustered workers distinct dirs.
+type PlaywrightContext = import("playwright").BrowserContext;
+
+let browserContextPromise: Promise<PlaywrightContext | null> | null = null;
+
+function browserProfileDir() {
+  return (
+    process.env.SHOP_BROWSER_PROFILE_DIR ||
+    path.join(os.tmpdir(), "send247-sourcing-browser-profile")
+  );
+}
+
+async function getSharedBrowserContext(): Promise<PlaywrightContext | null> {
+  if (!browserContextPromise) {
+    browserContextPromise = (async () => {
+      try {
+        const { chromium } = await import("playwright");
+        // Headless in normal operation; set SHOP_BROWSER_FETCH_HEADLESS=false to
+        // watch the fetch in a real window while debugging a stubborn retailer.
+        const headless = process.env.SHOP_BROWSER_FETCH_HEADLESS !== "false";
+        const context = await chromium.launchPersistentContext(
+          browserProfileDir(),
+          {
+            headless,
+            slowMo: headless ? 0 : 250,
+            userAgent: BROWSER_FETCH_USER_AGENT,
+            locale: "en-GB",
+            timezoneId: "Europe/London",
+            viewport: { width: 1280, height: 800 },
+            extraHTTPHeaders: { "Accept-Language": "en-GB,en;q=0.9" },
+            // Trim the most obvious "I am automated" tells so bot-management
+            // fingerprinting is less likely to challenge us in the first place.
+            args: ["--disable-blink-features=AutomationControlled"],
+            ignoreDefaultArgs: ["--enable-automation"],
+          },
+        );
+
+        // If the browser exits (crash, host shutdown, stale profile lock),
+        // drop the cached handle so the next call relaunches cleanly.
+        context.on("close", () => {
+          browserContextPromise = null;
+        });
+
+        return context;
+      } catch {
+        browserContextPromise = null;
+        return null;
+      }
+    })();
+  }
+
+  return browserContextPromise;
+}
+
+async function fetchViaPlaywright(url: string): Promise<string | null> {
+  if (process.env.SHOP_BROWSER_FETCH_ENABLED !== "true") return null;
+
+  const context = await getSharedBrowserContext();
+  if (!context) return null;
+
+  let page: import("playwright").Page | null = null;
+
+  try {
+    page = await context.newPage();
+    const response = await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      timeout: 15_000,
+    });
+
+    // A hard block (403/429/503) still returns markup, but it's the block page
+    // rather than the product — treat it as unreadable so the caller falls
+    // through to the next route (or to the Gemini URL resolver).
+    if (response && response.status() >= 400) return null;
+
+    return await page.content();
+  } catch {
+    return null;
+  } finally {
+    await page?.close().catch(() => {});
+  }
+}
+
 async function fetchProductHtml(url: string): Promise<string | null> {
-  return (await fetchDirect(url)) ?? (await fetchViaScraper(url));
+  return (
+    (await fetchDirect(url)) ??
+    (await fetchViaPlaywright(url)) ??
+    (await fetchViaScraper(url))
+  );
 }
 
 async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
@@ -508,6 +614,7 @@ async function askGeminiToSource(
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
       temperature: 0.1,
+      abortSignal: AbortSignal.timeout(geminiTimeoutMs()),
     },
   });
   const text = response.text?.trim();

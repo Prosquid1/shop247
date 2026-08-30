@@ -785,7 +785,7 @@ export default function Storefront({ products }: { products: Product[] }) {
 
     setIsSourcingProduct(true);
     setSourceMessageTone("warning");
-    setSourceMessage("Searching Google Shopping and validating the best match...");
+    setSourceMessage("Fetching your item...");
     setSourcedProduct(null);
 
     try {

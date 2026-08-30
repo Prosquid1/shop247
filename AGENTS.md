@@ -27,8 +27,9 @@ Full detail: [docs/HANDOVER-TECH.md](docs/HANDOVER-TECH.md) (engineers + full en
 **Quote → checkout:** `/api/shop/quote` re-checks stock/price, resolves the branch as sender, gets Send247 delivery price, signs a 2-min quote → `/api/shop/checkout` re-verifies then creates a Stripe session. Tokens are HMAC-signed (`security.ts`): quote uses `SHOP_QUOTE_SIGNING_SECRET`, sourced uses `SHOP_SOURCE_SIGNING_SECRET`.
 
 **Gotchas**
-- Some retailers (e.g. Argos) return **403** to server-side reads regardless of User-Agent — identity then relies on Gemini grounding (or the optional, off-by-default scraper `SHOP_SCRAPER_ENABLED`).
-- Sourcing fallbacks are env-toggled, default **on** except the scraper: `SHOP_GEMINI_URL_RESOLVER`, `SHOP_PICKUP_FALLBACK_SEARCH`, `SHOP_MAPS_PICKUP_VERIFICATION`.
+- Some retailers (e.g. Argos) return **403** to server-side reads regardless of User-Agent — identity then relies on Gemini grounding, the optional headless-browser fetch (`SHOP_BROWSER_FETCH_ENABLED`), or the off-by-default scraper `SHOP_SCRAPER_ENABLED`.
+- Page fetch (`fetchProductHtml` in `source-link.ts`) tries in order: plain `fetch` → headless Chromium (Playwright, `SHOP_BROWSER_FETCH_ENABLED=true`, needs a Chromium-capable host — not Vercel serverless — and `npx playwright install chromium`) → scraper proxy. Both fallbacks are off by default. The Playwright context is a shared **persistent** profile (`SHOP_BROWSER_PROFILE_DIR`, default under the OS temp dir) so Cloudflare / bot-management clearance cookies survive restarts and aren't re-challenged every fetch; one process per profile dir (Chromium locks it). `SHOP_BROWSER_FETCH_HEADLESS=false` runs it headed for debugging.
+- Sourcing fallbacks are env-toggled, default **on** except the browser fetch and scraper: `SHOP_GEMINI_URL_RESOLVER`, `SHOP_PICKUP_FALLBACK_SEARCH`, `SHOP_MAPS_PICKUP_VERIFICATION`.
 - Never trust client-supplied prices; the built-in rate limiter is per-instance (add edge rate limiting).
 - Dev bypasses (never in prod): `SHOP_SKIP_AVAILABILITY_CHECK`, `SHOP_SKIP_VERIFICATION`.
 - `GEMINI_MODEL` defaults to `gemini-3.6-flash`; Gemini key needs **Google Search grounding** enabled.

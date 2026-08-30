@@ -37,6 +37,46 @@ const cache = new Map<
 
 const DEFAULT_INVENTORY_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const RESULT_TTL_MS = 2 * 60 * 1000;
+
+// Upstream request timeouts. Defaults suit a datacenter; override (e.g. from a
+// high-latency dev connection) with SERPAPI_TIMEOUT_MS / GEMINI_TIMEOUT_MS.
+function readTimeoutMs(name: string, fallback: number) {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 1000 ? value : fallback;
+}
+
+function serpapiTimeoutMs() {
+  return readTimeoutMs("SERPAPI_TIMEOUT_MS", 10_000);
+}
+
+export function geminiTimeoutMs() {
+  return readTimeoutMs("GEMINI_TIMEOUT_MS", 20_000);
+}
+
+// SerpApi does a live scrape per call and occasionally stalls; retry a timed-out
+// request once before giving up. A non-timeout failure (DNS, refused) rethrows
+// immediately.
+async function serpapiFetch(url: string) {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await fetch(url, {
+        signal: AbortSignal.timeout(serpapiTimeoutMs()),
+        cache: "no-store",
+      });
+    } catch (error) {
+      lastError = error;
+      const name = (error as { name?: string } | undefined)?.name;
+      if (name !== "TimeoutError" && name !== "AbortError") break;
+    }
+  }
+
+  throw lastError;
+}
 const DEFAULT_ONLINE_ONLY_RETAILERS = [
   "amazon",
   "aliexpress",
@@ -402,7 +442,7 @@ If you cannot confidently identify the product, respond:
           tools: [{ googleSearch: {} }],
           temperature: 0.1,
           maxOutputTokens: 512,
-          abortSignal: AbortSignal.timeout(20_000),
+          abortSignal: AbortSignal.timeout(geminiTimeoutMs()),
         },
       });
 
@@ -443,10 +483,9 @@ export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) 
     api_key: apiKey,
   });
 
-  const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-    signal: AbortSignal.timeout(10_000),
-    cache: "no-store",
-  });
+  const response = await serpapiFetch(
+    `https://serpapi.com/search.json?${params.toString()}`,
+  );
 
   if (!response.ok) {
     throw new Error("Google Shopping search is temporarily unavailable.");
@@ -513,10 +552,9 @@ export async function resolveDirectRetailerLink(candidate: ShoppingCandidate) {
       api_key: apiKey,
     });
 
-    const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-      signal: AbortSignal.timeout(8_000),
-      cache: "no-store",
-    });
+    const response = await serpapiFetch(
+      `https://serpapi.com/search.json?${params.toString()}`,
+    );
 
     if (!response.ok) {
       return candidate.productUrl;
@@ -680,10 +718,9 @@ async function queryNearestBranch(
     api_key: apiKey,
   });
 
-  const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-    signal: AbortSignal.timeout(10_000),
-    cache: "no-store",
-  });
+  const response = await serpapiFetch(
+    `https://serpapi.com/search.json?${params.toString()}`,
+  );
 
   if (!response.ok) {
     return null;
@@ -807,6 +844,7 @@ async function askGeminiToValidate(product: Product, candidates: ShoppingCandida
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
       temperature: 0.1,
+      abortSignal: AbortSignal.timeout(geminiTimeoutMs()),
     },
   });
 
