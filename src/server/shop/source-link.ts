@@ -810,6 +810,168 @@ export async function sourceProductFromLink(productLink: string) {
   };
 }
 
+type SearchResultVerdict = {
+  results?: Array<{
+    candidateIndex?: number;
+    name?: string;
+    category?: string;
+    packageSize?: Product["packageSize"];
+    summary?: string;
+    specs?: Array<{ label?: string; value?: string }>;
+  }>;
+};
+
+function buildSearchPrompt(query: string, candidates: ShoppingCandidate[]) {
+  const listing = candidates
+    .map(
+      (candidate, index) =>
+        `${index}. "${candidate.title}" — ${candidate.source} — £${(candidate.pricePence / 100).toFixed(2)}`,
+    )
+    .join("\n");
+
+  return `A customer searched the Send247 store for: "${query}".
+
+These are real Google Shopping listings:
+${listing}
+
+Return every candidate that is a genuine, new product matching the search, sold by a retailer that operates physical UK stores a courier could realistically walk into to buy it.
+- Reject online-only retailers, marketplaces, private sellers, dropshippers, used/refurbished listings, and accessories or unrelated items that don't match the search intent.
+- If several listings are the same product, return only the best one for that product.
+- Order the most relevant products first, and return at most 12 products.
+- Do NOT mention the shop, retailer, or seller in "name" or "summary" (the product's own brand is fine).
+- Keep "summary" under 16 words. "specs" lists up to 3 specifications explicitly stated in the listing title; omit anything you are unsure about.
+
+Return exactly this JSON and nothing else:
+{"results":[{"candidateIndex":0,"name":"Clean product name","category":"Short category","packageSize":"s","summary":"Short customer-facing line","specs":[{"label":"Weight","value":"1kg"}]}]}
+If none match, return {"results":[]}.`;
+}
+
+async function askGeminiToSearch(query: string, candidates: ShoppingCandidate[]) {
+  const response = await getGeminiClient().models.generateContent({
+    model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+    contents: buildSearchPrompt(query, candidates),
+    config: {
+      maxOutputTokens: 8192,
+      responseMimeType: "application/json",
+      temperature: 0.1,
+    },
+  });
+  const text = response.text?.trim();
+
+  if (!text) return { results: [] } satisfies SearchResultVerdict;
+
+  try {
+    return extractJson<SearchResultVerdict>(text);
+  } catch {
+    // A truncated/garbled list shouldn't fail the whole search.
+    return { results: [] } satisfies SearchResultVerdict;
+  }
+}
+
+function buildSearchSourcedProduct(
+  candidate: ShoppingCandidate,
+  item: NonNullable<SearchResultVerdict["results"]>[number],
+  now: Date,
+) {
+  const retailerNames = [candidate.source];
+  const name = (
+    stripRetailerMentions(item.name || candidate.title, retailerNames) ||
+    candidate.title
+  ).slice(0, 120);
+  const summary =
+    stripRetailerMentions(item.summary || "", retailerNames) ||
+    "Sourced for you for same-day London pickup and delivery.";
+  const packageSize = normalizePackageSize(item.packageSize);
+  const productUrl = candidate.productUrl;
+  const slug = `sourced-${slugify(`${name}-${candidate.source}`)}-${crypto
+    .randomBytes(3)
+    .toString("hex")}`;
+
+  const payload: SourcedProductPayload = {
+    id: slug,
+    slug,
+    name,
+    category: (item.category || "Sourced for you").slice(0, 80),
+    summary: summary.slice(0, 200),
+    description: `${stripRetailerMentions(item.summary || candidate.title, retailerNames) || name} Send247 arranges pickup and delivery once payment is complete.`,
+    image: candidate.imageUrl || "/icon-512.png",
+    ratingAverage: candidate.ratingAverage,
+    ratingCount: candidate.ratingCount,
+    lastPulledAt: now.toISOString(),
+    defaultPricePence: candidate.pricePence,
+    deliveryFeePence: deliveryFeePence(packageSize),
+    packageSize,
+    packageCategoryId: DEFAULT_PACKAGE_CATEGORY_ID,
+    specs: sanitizeSpecs(item.specs),
+    source: {
+      retailerName: candidate.source,
+      retailerProductId: slugify(`${candidate.source}-${candidate.title}`),
+      productUrl,
+      submittedUrl: productUrl,
+    },
+    fallbackSources: [],
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + SOURCE_TOKEN_TTL_MS).toISOString(),
+  };
+
+  return {
+    id: payload.id,
+    slug: payload.slug,
+    name: payload.name,
+    category: payload.category,
+    summary: payload.summary,
+    description: payload.description,
+    image: payload.image,
+    ratingAverage: payload.ratingAverage,
+    ratingCount: payload.ratingCount,
+    lastPulledAt: payload.lastPulledAt,
+    defaultPricePence: payload.defaultPricePence,
+    specs: payload.specs,
+    sourceToken: createSourceProductToken(payload),
+    sourceLabel: tidyRetailerName(payload.source.retailerName),
+  };
+}
+
+// Keyword search across products we do NOT stock: Google Shopping supplies real
+// candidate listings for the query, Gemini keeps the genuine, new,
+// walk-in-purchasable ones, and each becomes an addable sourced product.
+// Physical-branch/opening-hours checks still happen later at quote/checkout.
+export async function sourceProductsFromQuery(rawQuery: string) {
+  const query = rawQuery.trim().slice(0, 120);
+  if (query.length < 2) return { products: [] };
+
+  const { candidates } = await searchGoogleShoppingByQueryWithDiagnostics(query);
+  const pickupCandidates = candidates.filter(
+    (candidate) =>
+      meetsMinimumProductPrice(candidate.pricePence) &&
+      !isKnownOnlineOnlyRetailer(candidate.source),
+  );
+
+  if (!pickupCandidates.length) return { products: [] };
+
+  const verdict = await askGeminiToSearch(query, pickupCandidates);
+  const now = new Date();
+  const seen = new Set<string>();
+  const products: ReturnType<typeof buildSearchSourcedProduct>[] = [];
+
+  for (const item of verdict.results || []) {
+    const candidate =
+      typeof item.candidateIndex === "number"
+        ? pickupCandidates[item.candidateIndex]
+        : undefined;
+    if (!candidate || !meetsMinimumProductPrice(candidate.pricePence)) continue;
+
+    const dedupeKey = `${candidate.source.toLowerCase()}|${candidate.title.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    products.push(buildSearchSourcedProduct(candidate, item, now));
+    if (products.length >= 12) break;
+  }
+
+  return { products };
+}
+
 export async function checkSourceProductAvailability(
   sourceToken: string,
   postcode?: string,

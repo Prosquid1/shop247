@@ -70,6 +70,9 @@ The result is a signed, 30-minute **sourceToken** carrying the primary retailer 
 
 **Customer-facing copy:** the product name/summary/description are run through `stripRetailerMentions` (and Gemini is instructed not to name shops) so no retailer name appears in customer text — it never contradicts or leaks the pickup store. The displayed `sourceLabel` is tidied by `tidyRetailerName` (drops "online", domain suffixes, "- X Seller" tails); the **raw** retailer name is kept in the token for Maps branch lookups.
 
+### Keyword search (products we don't stock)
+The storefront search box filters the catalogue live while typing; **submitting** navigates to `/shop/search?q=` (`src/app/shop/search/page.tsx`, client). That page calls `GET /api/shop/search` → `sourceProductsFromQuery(query)`: Google Shopping candidates for the query → `askGeminiToSearch` returns a **list** of genuine, new, walk-in-purchasable products (retailer name kept out of copy, real specs) → each becomes an addable sourced product with its own token. Per-item Maps/opening-hours checks are deferred to quote/checkout (same as link sourcing). Results are remembered in `localStorage` so their detail pages and add-to-basket work.
+
 ### Checkout for sourced items
 `checkSourceProductAvailability(token, postcode)` iterates primary→fallback retailers and takes the first whose `findNearestBranch` (Google Maps near the customer) succeeds; that branch becomes the Send247 pickup/sender address. Selection is by match order + branch findability — **not** price or distance (see Deferred work).
 
