@@ -20,7 +20,13 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 
 import CartButton from "@/components/CartButton";
 import Header from "@/components/Header";
@@ -147,8 +153,9 @@ function createCheckoutAttemptId() {
 function formatRatingCount(count: number) {
   if (count >= 1000) {
     const compact = count / 1000;
-    const formatted =
-      Number.isInteger(compact) ? compact.toFixed(0) : compact.toFixed(1);
+    const formatted = Number.isInteger(compact)
+      ? compact.toFixed(0)
+      : compact.toFixed(1);
     return `${formatted}k`;
   }
 
@@ -181,7 +188,8 @@ function ProductRating({ product }: { product: Product }) {
         ))}
       </span>
       <small>
-        {product.ratingAverage.toFixed(1)} ({formatRatingCount(product.ratingCount)})
+        {product.ratingAverage.toFixed(1)} (
+        {formatRatingCount(product.ratingCount)})
       </small>
     </div>
   );
@@ -210,9 +218,9 @@ export default function Storefront({ products }: { products: Product[] }) {
     useState<SelectedDeliveryAddress | null>(null);
   const [addressLookupTone, setAddressLookupTone] =
     useState<FeedbackTone>("info");
-  const [addressLookupMessage, setAddressLookupMessage] = useState<string | null>(
-    null,
-  );
+  const [addressLookupMessage, setAddressLookupMessage] = useState<
+    string | null
+  >(null);
   const [checkoutComplete, setCheckoutComplete] = useState(false);
   const [checkoutDetails, setCheckoutDetails] = useState<CheckoutDetails>({
     name: "",
@@ -313,7 +321,9 @@ export default function Storefront({ products }: { products: Product[] }) {
           10,
           Math.max(0, Number.isFinite(quantityValue) ? quantityValue : 0),
         );
-        const catalogProduct = products.find((product) => product.slug === slug);
+        const catalogProduct = products.find(
+          (product) => product.slug === slug,
+        );
         const sourcedSnapshot =
           typeof entry === "object" && entry.product?.sourceToken
             ? entry.product
@@ -476,7 +486,8 @@ export default function Storefront({ products }: { products: Product[] }) {
               hasChanges ||
               nextItem.image !== item.image ||
               nextItem.availability?.inStock !== item.availability?.inStock ||
-              nextItem.availability?.pricePence !== item.availability?.pricePence;
+              nextItem.availability?.pricePence !==
+                item.availability?.pricePence;
 
             return nextItem;
           });
@@ -638,12 +649,12 @@ export default function Storefront({ products }: { products: Product[] }) {
 
         if (!isActive) return;
 
-      if (!response.ok) {
-        setQuote(null);
-        setMessageTone("danger");
-        setMessage(
-          data?.error || "One of these items needs a fresh stock check.",
-        );
+        if (!response.ok) {
+          setQuote(null);
+          setMessageTone("danger");
+          setMessage(
+            data?.error || "One of these items needs a fresh stock check.",
+          );
           return;
         }
 
@@ -785,7 +796,7 @@ export default function Storefront({ products }: { products: Product[] }) {
 
     setIsSourcingProduct(true);
     setSourceMessageTone("warning");
-    setSourceMessage("Fetching your item...");
+    setSourceMessage("Finding your item online...");
     setSourcedProduct(null);
 
     try {
@@ -829,15 +840,16 @@ export default function Storefront({ products }: { products: Product[] }) {
       <Header
         actions={
           <>
-            <label className="nav-search">
+            <form className="nav-search" action="/shop/search">
               <span className="sr-only">Search products</span>
               <input
+                name="q"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
                 placeholder="Search Product"
               />
               <Search size={18} />
-            </label>
+            </form>
             <CartButton
               count={basketCount}
               onClick={() => setBasketOpen(true)}
@@ -928,7 +940,9 @@ export default function Storefront({ products }: { products: Product[] }) {
                 />
               </Link>
               <div>
-                <span>Found via {sourcedProduct.sourceLabel || "Google Shopping"}</span>
+                <span>
+                  Found via {sourcedProduct.sourceLabel || "Google Shopping"}
+                </span>
                 <h3>
                   <Link href={`/shop/sourced/${sourcedProduct.slug}`}>
                     {sourcedProduct.name}
@@ -938,8 +952,13 @@ export default function Storefront({ products }: { products: Product[] }) {
                 <ProductRating product={sourcedProduct} />
               </div>
               <div className="sourced-result-action">
-                <strong>{formatPounds(sourcedProduct.defaultPricePence)}</strong>
-                <button type="button" onClick={() => addToBasket(sourcedProduct)}>
+                <strong>
+                  {formatPounds(sourcedProduct.defaultPricePence)}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => addToBasket(sourcedProduct)}
+                >
                   Add sourced item
                 </button>
                 <Link
@@ -1202,12 +1221,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                   <div className="basket-items">
                     {basket.map((item) => (
                       <div key={item.slug} className="basket-item">
-                        <Image
-                          src={item.image}
-                          alt=""
-                          width={76}
-                          height={76}
-                        />
+                        <Image src={item.image} alt="" width={76} height={76} />
                         <div>
                           <strong>{item.name}</strong>
                           <span>
@@ -1240,7 +1254,9 @@ export default function Storefront({ products }: { products: Product[] }) {
                     <span>Delivery postcode</span>
                     <input
                       value={postcode}
-                      onChange={(event) => handlePostcodeChange(event.target.value)}
+                      onChange={(event) =>
+                        handlePostcodeChange(event.target.value)
+                      }
                       placeholder="E14 5AB"
                     />
                   </label>
@@ -1381,7 +1397,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                       {message}
                     </p>
                   )}
-
+                  <br />
                   {quote && (
                     <label className="consent-check">
                       <input
@@ -1401,9 +1417,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                     onClick={startStripeCheckout}
                     disabled={!canStartCheckout || isPending}
                   >
-                    {isPending
-                      ? "Opening Stripe..."
-                      : "Pay goods + delivery"}
+                    {isPending ? "Opening Stripe..." : "Pay goods + delivery"}
                   </button>
                 </>
               )}

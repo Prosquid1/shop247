@@ -370,7 +370,9 @@ function shoppingCandidateFromResult(item: SerpApiShoppingResult) {
         Number.isInteger(item.reviews) && item.reviews! >= 0
           ? item.reviews
           : undefined,
-      inShop: Boolean(item.extensions?.some((extension) => /in shop/i.test(extension))),
+      inShop: Boolean(
+        item.extensions?.some((extension) => /in shop/i.test(extension)),
+      ),
       immersiveToken: item.immersive_product_page_token,
     } satisfies ShoppingCandidate,
   };
@@ -384,8 +386,8 @@ export function explainShoppingCandidateRejections(
     rejections.every((item) => item.reason === "refurbished_or_second_hand")
   ) {
     const condition =
-      rejections.find((item) => item.secondHandCondition)?.secondHandCondition ||
-      "refurbished or second-hand";
+      rejections.find((item) => item.secondHandCondition)
+        ?.secondHandCondition || "refurbished or second-hand";
 
     return `We found Google Shopping results for this product, but they are marked as ${condition}. Send247 can only source new items for now.`;
   }
@@ -466,7 +468,9 @@ If you cannot confidently identify the product, respond:
 // Google Shopping is the real source of candidate listings. Gemini is shown
 // these real listings to validate/rank both product match and physical-store
 // suitability; SerpAPI's "in shop" extension is treated as a hint only.
-export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) {
+export async function searchGoogleShoppingByQueryWithDiagnostics(
+  query: string,
+) {
   const apiKey = process.env.SERPAPI_API_KEY;
 
   if (!apiKey) {
@@ -483,8 +487,12 @@ export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) 
     api_key: apiKey,
   });
 
-  const response = await serpapiFetch(
+  const response = await fetch(
     `https://serpapi.com/search.json?${params.toString()}`,
+    {
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    },
   );
 
   if (!response.ok) {
@@ -515,12 +523,15 @@ export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) 
 export async function searchGoogleShoppingByQuery(
   query: string,
 ): Promise<ShoppingCandidate[]> {
-  const { candidates } = await searchGoogleShoppingByQueryWithDiagnostics(query);
+  const { candidates } =
+    await searchGoogleShoppingByQueryWithDiagnostics(query);
 
   return candidates;
 }
 
-async function searchGoogleShopping(product: Product): Promise<ShoppingCandidate[]> {
+async function searchGoogleShopping(
+  product: Product,
+): Promise<ShoppingCandidate[]> {
   return searchGoogleShoppingByQuery(product.name);
 }
 
@@ -611,7 +622,10 @@ export function isBranchOpenNow(openState?: string): boolean | undefined {
 
 const UK_POSTCODE_PATTERN = /[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i;
 
-function isLikelyRetailerBranch(result: SerpApiMapsResult, retailerName: string) {
+function isLikelyRetailerBranch(
+  result: SerpApiMapsResult,
+  retailerName: string,
+) {
   const title = result.title?.toLowerCase() || "";
   const retailer = retailerName.toLowerCase();
 
@@ -664,7 +678,10 @@ function distinctiveRetailerTokens(retailerName: string) {
 // brand token from the retailer name must appear in the map result's title
 // (compared with punctuation/spacing removed, so "Abiglobalfoods" matches
 // "Abiglobal Foods"). Prevents accepting an unrelated shop as a false positive.
-function isStrictRetailerBranch(result: SerpApiMapsResult, retailerName: string) {
+function isStrictRetailerBranch(
+  result: SerpApiMapsResult,
+  retailerName: string,
+) {
   const normalizedTitle = (result.title || "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
@@ -767,12 +784,21 @@ async function queryNearestBranch(
   };
 }
 
-export async function findNearestBranch(retailerName: string, postcode: string) {
+export async function findNearestBranch(
+  retailerName: string,
+  postcode: string,
+) {
   const customer = await resolveLondonAddress(postcode, postcode);
-  const branch = await queryNearestBranch(retailerName, customer.lat, customer.lng);
+  const branch = await queryNearestBranch(
+    retailerName,
+    customer.lat,
+    customer.lng,
+  );
 
   if (!branch) {
-    throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
+    throw new Error(
+      `Could not locate a ${retailerName} branch near this postcode.`,
+    );
   }
 
   return branch;
@@ -797,7 +823,10 @@ export async function retailerHasLondonPresence(
   }
 }
 
-function buildValidationPrompt(product: Product, candidates: ShoppingCandidate[]) {
+function buildValidationPrompt(
+  product: Product,
+  candidates: ShoppingCandidate[],
+) {
   const listing = candidates
     .map(
       (candidate, index) =>
@@ -834,7 +863,10 @@ Return exactly this JSON shape and nothing else:
 }`;
 }
 
-async function askGeminiToValidate(product: Product, candidates: ShoppingCandidate[]) {
+async function askGeminiToValidate(
+  product: Product,
+  candidates: ShoppingCandidate[],
+) {
   const gemini = getGeminiClient();
 
   const response = await gemini.models.generateContent({
@@ -889,7 +921,9 @@ export async function checkGeminiInventory(
   let chosen: ShoppingCandidate | undefined = candidateOrder[0];
 
   if (!chosen) {
-    throw new Error(`No genuine Google Shopping match found for ${product.name}.`);
+    throw new Error(
+      `No genuine Google Shopping match found for ${product.name}.`,
+    );
   }
 
   // Only look up a real branch once we know where the customer is — a

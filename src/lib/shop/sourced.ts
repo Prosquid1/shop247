@@ -87,3 +87,34 @@ export function clearLastSourcedProduct() {
     // Ignore storage failures.
   }
 }
+
+const BASKET_KEY = "send247-store-basket";
+const OPEN_BASKET_KEY = "send247-store-open-basket";
+
+// Add a sourced product to the basket in the same shape the storefront restores
+// ({ quantity, product } for sourced items), and ask it to open the basket on
+// arrival. Used by pages outside the storefront (search, detail).
+export function addSourcedProductToBasket(product: SourcedProduct, quantity = 1) {
+  if (typeof window === "undefined") return;
+
+  try {
+    rememberSourcedProduct(product);
+
+    const raw = window.localStorage.getItem(BASKET_KEY);
+    const basket = raw
+      ? (JSON.parse(raw) as Record<string, unknown>)
+      : {};
+    const existing = basket[product.slug];
+    const currentQty =
+      typeof existing === "number"
+        ? existing
+        : Number((existing as { quantity?: number })?.quantity) || 0;
+    const nextQty = Math.min(10, Math.max(0, currentQty) + quantity);
+
+    basket[product.slug] = { quantity: nextQty, product };
+    window.localStorage.setItem(BASKET_KEY, JSON.stringify(basket));
+    window.localStorage.setItem(OPEN_BASKET_KEY, "1");
+  } catch {
+    // Ignore storage failures.
+  }
+}
