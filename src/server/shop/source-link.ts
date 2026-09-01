@@ -27,6 +27,13 @@ import type { Product } from "./catalog/schema";
 const SOURCE_TOKEN_TTL_MS = 30 * 60 * 1000;
 const DEFAULT_PACKAGE_CATEGORY_ID = "7e100416-a6c1-4df4-a63e-7731afa78b94";
 
+// A sourced product keeps one primary pickup retailer plus up to four fallbacks,
+// so there is never any reason to resolve merchant links for more than this.
+const MAX_PICKUP_SOURCES = 5;
+// resolveDirectRetailerLink hits SerpApi; cap how many run at once so a single
+// sourcing request can't trip SerpApi's concurrent-request limit.
+const RETAILER_LINK_RESOLVE_CONCURRENCY = 2;
+
 const imageAssetSchema = z.union([z.string().url(), z.string().regex(/^\/.+/)]);
 
 const sourcedRetailerCandidateSchema = z.object({
@@ -667,6 +674,47 @@ function dedupeSourcedCandidates(candidates: SourcedRetailerCandidate[]) {
   });
 }
 
+// Pickup selection is keyed on the retailer name (findNearestBranch takes only
+// that), so multiple listings from the same retailer are redundant as pickup
+// options. Collapse them before resolving links, keeping the first (highest-
+// ranked) one.
+function dedupeShoppingCandidatesByRetailer(candidates: ShoppingCandidate[]) {
+  const seen = new Set<string>();
+
+  return candidates.filter((candidate) => {
+    const key = candidate.source.trim().toLowerCase();
+    if (seen.has(key)) return false;
+
+    seen.add(key);
+    return true;
+  });
+}
+
+// Run an async mapper over `items` with at most `limit` in flight at once,
+// preserving input order in the result.
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await fn(items[index], index);
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker),
+  );
+
+  return results;
+}
+
 export function createSourceProductToken(product: SourcedProductPayload) {
   const payload = Buffer.from(JSON.stringify(product)).toString("base64url");
   return `${payload}.${sign(payload)}`;
@@ -839,14 +887,23 @@ export async function sourceProductFromLink(productLink: string) {
 
   const sourcedVerdict = verdict;
   const now = new Date();
-  const candidateSources = await Promise.all(
-    candidateOrder.map(async (candidate, index) =>
+  // Only resolve merchant links for the retailers we'll actually keep (1
+  // primary + up to 4 fallbacks). The old code fanned an unbounded Promise.all
+  // across every candidate — up to 16 — then discarded all but 5, and the
+  // parallel burst tripped SerpApi's concurrency limit (429).
+  const linkResolveOrder = dedupeShoppingCandidatesByRetailer(candidateOrder).slice(
+    0,
+    MAX_PICKUP_SOURCES,
+  );
+  const candidateSources = await mapWithConcurrency(
+    linkResolveOrder,
+    RETAILER_LINK_RESOLVE_CONCURRENCY,
+    async (candidate, index) =>
       sourcedCandidateFromShoppingCandidate(
         candidate,
         await resolveDirectRetailerLink(candidate),
         index === 0 ? sourcedVerdict.evidence : undefined,
       ),
-    ),
   );
   const [primarySource, ...fallbackSources] =
     dedupeSourcedCandidates(candidateSources);
