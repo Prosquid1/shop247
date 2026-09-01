@@ -38,6 +38,36 @@ const cache = new Map<
 const DEFAULT_INVENTORY_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const RESULT_TTL_MS = 2 * 60 * 1000;
 
+// Small in-process TTL cache for idempotent upstream lookups. Cuts repeat
+// SerpApi / grounded-Gemini calls from retries and popular links without
+// changing any result — entries expire well inside the 30-min sourced-token
+// lifetime, so nothing is served staler than the token it feeds.
+export function createTtlCache<T>(ttlMs: number) {
+  const store = new Map<string, { expiresAt: number; value: T }>();
+
+  return {
+    get(key: string): T | undefined {
+      const hit = store.get(key);
+      if (!hit) return undefined;
+      if (Date.now() > hit.expiresAt) {
+        store.delete(key);
+        return undefined;
+      }
+      return hit.value;
+    },
+    // `overrideTtlMs` lets a caller keep low-confidence entries (e.g. a page
+    // that read as blocked) for less time than the default.
+    set(key: string, value: T, overrideTtlMs?: number) {
+      store.set(key, {
+        expiresAt: Date.now() + (overrideTtlMs ?? ttlMs),
+        value,
+      });
+    },
+  };
+}
+
+const SOURCING_LOOKUP_TTL_MS = 10 * 60 * 1000;
+
 // Upstream request timeouts. Defaults suit a datacenter; override (e.g. from a
 // high-latency dev connection) with SERPAPI_TIMEOUT_MS / GEMINI_TIMEOUT_MS.
 function readTimeoutMs(name: string, fallback: number) {
@@ -405,6 +435,11 @@ type UrlProductResolution = {
   productName?: string;
 };
 
+// A pasted link identifies the same product every time; cache the confident
+// answers so retries of a blocked link don't re-run two grounded Gemini calls.
+// Misses aren't cached (grounding is flaky and a retry may succeed).
+const urlNameCache = createTtlCache<string>(SOURCING_LOOKUP_TTL_MS);
+
 // When a retailer blocks our direct page read (e.g. Argos returns 403) or the
 // link carries no product name, ask Gemini to identify the product using Google
 // Search grounding. Google has crawled the retailer page even though we cannot
@@ -417,6 +452,12 @@ export async function resolveProductNameFromUrl(
 ): Promise<string | null> {
   if (process.env.SHOP_GEMINI_URL_RESOLVER === "false") {
     return null;
+  }
+
+  const cacheKey = hint ? `${url}\n${hint}` : url;
+  const cached = urlNameCache.get(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   const prompt = `A Send247 customer pasted this product link, but we could not read the page directly.
@@ -451,7 +492,9 @@ If you cannot confidently identify the product, respond:
         const parsed = extractJson<UrlProductResolution>(text);
         const name = parsed.found ? parsed.productName?.trim() : undefined;
         if (name && name.length >= 3) {
-          return name.slice(0, 180);
+          const resolved = name.slice(0, 180);
+          urlNameCache.set(cacheKey, resolved);
+          return resolved;
         }
       }
     } catch {
@@ -463,14 +506,41 @@ If you cannot confidently identify the product, respond:
   return null;
 }
 
+type ShoppingSearchResult = {
+  candidates: ShoppingCandidate[];
+  rejections: ShoppingCandidateRejection[];
+};
+
+// Same query in the same target location returns the same listings; cache it so
+// retries, double-submits and popular links don't each spend a SerpApi search.
+const shoppingSearchCache = createTtlCache<ShoppingSearchResult>(
+  SOURCING_LOOKUP_TTL_MS,
+);
+
+function shoppingSearchCacheKey(query: string) {
+  const location = process.env.SHOP_TARGET_LOCATION || "London, United Kingdom";
+  return `${location}\n${query.trim().toLowerCase().replace(/\s+/g, " ")}`;
+}
+
 // Google Shopping is the real source of candidate listings. Gemini is shown
 // these real listings to validate/rank both product match and physical-store
 // suitability; SerpAPI's "in shop" extension is treated as a hint only.
-export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) {
+export async function searchGoogleShoppingByQueryWithDiagnostics(
+  query: string,
+): Promise<ShoppingSearchResult> {
   const apiKey = process.env.SERPAPI_API_KEY;
 
   if (!apiKey) {
     throw new Error("SERPAPI_API_KEY is required for Google Shopping search.");
+  }
+
+  const cacheKey = shoppingSearchCacheKey(query);
+  const cached = shoppingSearchCache.get(cacheKey);
+  if (cached) {
+    return {
+      candidates: cached.candidates.slice(),
+      rejections: cached.rejections.slice(),
+    };
   }
 
   const params = new URLSearchParams({
@@ -506,9 +576,15 @@ export async function searchGoogleShoppingByQueryWithDiagnostics(query: string) 
     }
   }
 
-  return {
+  const result: ShoppingSearchResult = {
     candidates: candidates.slice(0, 16),
     rejections,
+  };
+  shoppingSearchCache.set(cacheKey, result);
+
+  return {
+    candidates: result.candidates.slice(),
+    rejections: result.rejections.slice(),
   };
 }
 

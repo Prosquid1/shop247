@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import {
+  createTtlCache,
   extractJson,
   findNearestBranch,
   getGeminiClient,
@@ -33,6 +34,14 @@ const MAX_PICKUP_SOURCES = 5;
 // resolveDirectRetailerLink hits SerpApi; cap how many run at once so a single
 // sourcing request can't trip SerpApi's concurrent-request limit.
 const RETAILER_LINK_RESOLVE_CONCURRENCY = 2;
+// Same cap for the Maps walk-in checks in the specialist fallback.
+const LONDON_PRESENCE_CHECK_CONCURRENCY = 2;
+// A pasted page's scraped snapshot doesn't change minute-to-minute; reuse it
+// across retries instead of re-fetching (and possibly re-launching Chromium).
+// A snapshot that read as blocked is kept only briefly, so a page that recovers
+// from a transient block isn't shut out for long.
+const PAGE_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
+const BLOCKED_PAGE_SNAPSHOT_TTL_MS = 60 * 1000;
 
 const imageAssetSchema = z.union([z.string().url(), z.string().regex(/^\/.+/)]);
 
@@ -520,7 +529,27 @@ async function fetchProductHtml(url: string): Promise<string | null> {
   );
 }
 
+const pageSnapshotCache = createTtlCache<ProductPageSnapshot>(PAGE_SNAPSHOT_TTL_MS);
+
 async function readProductPage(url: URL): Promise<ProductPageSnapshot> {
+  const cacheKey = url.toString();
+  const cached = pageSnapshotCache.get(cacheKey);
+  if (cached) {
+    return { ...cached };
+  }
+
+  const snapshot = await buildProductPageSnapshot(url);
+  pageSnapshotCache.set(
+    cacheKey,
+    snapshot,
+    snapshot.readable ? undefined : BLOCKED_PAGE_SNAPSHOT_TTL_MS,
+  );
+  return { ...snapshot };
+}
+
+async function buildProductPageSnapshot(
+  url: URL,
+): Promise<ProductPageSnapshot> {
   const html = await fetchProductHtml(url.toString());
 
   if (!html) {
@@ -745,7 +774,27 @@ export function sourceTokenHash(sourceToken?: string) {
   return sourceToken ? hashToken(sourceToken) : undefined;
 }
 
-export async function sourceProductFromLink(productLink: string) {
+// Coalesce concurrent requests for the same link (double-click, two testers) so
+// the pipeline — and its SerpApi / Gemini calls — runs once and both callers
+// share the result. Only held while in flight; a retry after completion runs
+// fresh.
+const inFlightSourcing = new Map<string, ReturnType<typeof runSourceProductFromLink>>();
+
+export function sourceProductFromLink(productLink: string) {
+  const key = productLink.trim();
+  const existing = inFlightSourcing.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const pending = runSourceProductFromLink(productLink).finally(() => {
+    inFlightSourcing.delete(key);
+  });
+  inFlightSourcing.set(key, pending);
+  return pending;
+}
+
+async function runSourceProductFromLink(productLink: string) {
   let submittedUrl: URL;
 
   try {
@@ -858,13 +907,17 @@ export async function sourceProductFromLink(productLink: string) {
       );
 
       // Verify walk-in capability for the top same-product retailers, keeping
-      // only those with a real London branch. Stop once we have a primary.
-      const verified: ShoppingCandidate[] = [];
-      for (const candidate of sameProductOrder.slice(0, 4)) {
-        if (await retailerHasLondonPresence(candidate.source)) {
-          verified.push(candidate);
-        }
-      }
+      // (in rank order) only those Google Maps confirms have a real London
+      // branch; the first survivor becomes primary.
+      const topSameProduct = sameProductOrder.slice(0, 4);
+      const londonPresence = await mapWithConcurrency(
+        topSameProduct,
+        LONDON_PRESENCE_CHECK_CONCURRENCY,
+        (candidate) => retailerHasLondonPresence(candidate.source),
+      );
+      const verified = topSameProduct.filter(
+        (_, index) => londonPresence[index] != null,
+      );
 
       if (verified[0]) {
         verdict = productVerdict;
