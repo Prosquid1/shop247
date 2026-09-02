@@ -13,6 +13,7 @@ import {
   explainShoppingCandidateRejections,
   geminiTimeoutMs,
   isKnownOnlineOnlyRetailer,
+  resolveCustomerCoords,
   resolveDirectRetailerLink,
   resolveProductNameFromUrl,
   retailerHasLondonPresence,
@@ -36,6 +37,8 @@ const MAX_PICKUP_SOURCES = 5;
 const RETAILER_LINK_RESOLVE_CONCURRENCY = 2;
 // Same cap for the Maps walk-in checks in the specialist fallback.
 const LONDON_PRESENCE_CHECK_CONCURRENCY = 2;
+// ...and for looking up fallback pickup branches at availability time.
+const BRANCH_LOOKUP_CONCURRENCY = 2;
 // A pasted page's scraped snapshot doesn't change minute-to-minute; reuse it
 // across retries instead of re-fetching (and possibly re-launching Chromium).
 // A snapshot that read as blocked is kept only briefly, so a page that recovers
@@ -1063,14 +1066,65 @@ export async function checkSourceProductAvailability(
       | { source: SourcedRetailerCandidate; branch: RetailerBranch }
       | undefined;
 
-    for (const pickupSource of pickupSources) {
-      try {
-        const found = await findNearestBranch(pickupSource.retailerName, postcode);
+    // Postcode -> coordinates is identical for every pickup source; resolve it
+    // once instead of once per branch lookup. A failure here (bad postcode,
+    // out of area, lookup down) falls through to the same "no pickup branch"
+    // outcome as before rather than surfacing a different error.
+    let customer: { lat: number; lng: number } | undefined;
+    try {
+      customer = await resolveCustomerCoords(postcode);
+    } catch {
+      customer = undefined;
+    }
 
-        // A courier has to walk in and buy, so a store that is closed now can't
-        // fulfil a same-day order. Prefer an open branch; remember the first
-        // closed one only to explain why if nothing is open. openNow is left
-        // undefined when Google gives no hours, and we do not block on unknowns.
+    if (customer) {
+      const coords = customer;
+      const locate = async (source: SourcedRetailerCandidate) => {
+        try {
+          return await findNearestBranch(source.retailerName, postcode, coords);
+        } catch {
+          // No branch located for this retailer; treat as "keep trying".
+          return null;
+        }
+      };
+
+      // Try the primary on its own first — it fulfils the check in the common
+      // case, so we avoid a Maps call for every fallback we won't use. Only
+      // when it can't, look the fallbacks up, two at a time instead of one
+      // after another.
+      const [firstSource, ...restSources] = pickupSources;
+      const located: Array<{
+        source: SourcedRetailerCandidate;
+        branch: RetailerBranch | null;
+      }> = [{ source: firstSource, branch: await locate(firstSource) }];
+
+      const firstUsable =
+        located[0].branch != null &&
+        !(enforceStoreHours && located[0].branch.openNow === false);
+
+      if (!firstUsable && restSources.length) {
+        const restBranches = await mapWithConcurrency(
+          restSources,
+          BRANCH_LOOKUP_CONCURRENCY,
+          locate,
+        );
+        restSources.forEach((source, index) => {
+          located.push({ source, branch: restBranches[index] });
+        });
+      }
+
+      // Walk the results in rank order (not completion order) so selection is
+      // still "highest-ranked retailer with an open branch".
+      for (const { source: pickupSource, branch: found } of located) {
+        if (!found) {
+          continue;
+        }
+
+        // A courier has to walk in and buy, so a store that is closed now
+        // can't fulfil a same-day order. Prefer an open branch; remember the
+        // first closed one only to explain why if nothing is open. openNow is
+        // left undefined when Google gives no hours, and we do not block on
+        // unknowns.
         if (enforceStoreHours && found.openNow === false) {
           closedBranch ??= { source: pickupSource, branch: found };
           continue;
@@ -1079,8 +1133,6 @@ export async function checkSourceProductAvailability(
         branch = found;
         selectedSource = pickupSource;
         break;
-      } catch {
-        // Keep trying validated same-product retailers until a branch is found.
       }
     }
 

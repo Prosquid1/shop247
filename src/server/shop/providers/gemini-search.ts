@@ -611,6 +611,13 @@ type SerpApiImmersiveResponse = {
   };
 };
 
+// A page_token maps to the same stores list every time, and we always pick the
+// store for the same retailer, so the resolved link is stable — cache it so
+// repeat sources of a link (and the fallback-selection path) don't re-spend a
+// SerpApi call. Only genuine parsed results are cached; a rate-limited or
+// errored lookup stays uncached so the next attempt retries.
+const directLinkCache = createTtlCache<string>(SOURCING_LOOKUP_TTL_MS);
+
 // Best-effort lookup of a direct retailer link for the candidate Gemini picked.
 // The base google_shopping listing only links back to a Google results page,
 // so we resolve the real merchant URL from the same real data, not from AI.
@@ -619,6 +626,12 @@ export async function resolveDirectRetailerLink(candidate: ShoppingCandidate) {
 
   if (!apiKey || !candidate.immersiveToken) {
     return candidate.productUrl;
+  }
+
+  const cacheKey = `${candidate.immersiveToken}|${candidate.source.toLowerCase()}`;
+  const cached = directLinkCache.get(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   try {
@@ -643,7 +656,9 @@ export async function resolveDirectRetailerLink(candidate: ShoppingCandidate) {
         store.name?.toLowerCase().includes(candidate.source.toLowerCase()),
       ) || stores[0];
 
-    return normalizeHttpsUrl(matchingStore?.link) || candidate.productUrl;
+    const resolved = normalizeHttpsUrl(matchingStore?.link) || candidate.productUrl;
+    directLinkCache.set(cacheKey, resolved);
+    return resolved;
   } catch {
     return candidate.productUrl;
   }
@@ -843,9 +858,20 @@ async function queryNearestBranch(
   };
 }
 
-export async function findNearestBranch(retailerName: string, postcode: string) {
-  const customer = await resolveLondonAddress(postcode, postcode);
-  const branch = await queryNearestBranch(retailerName, customer.lat, customer.lng);
+// Postcode -> coordinates is the same answer for every retailer in one request,
+// so callers that look up several branches resolve this once and pass it in.
+export async function resolveCustomerCoords(postcode: string) {
+  const { lat, lng } = await resolveLondonAddress(postcode, postcode);
+  return { lat, lng };
+}
+
+export async function findNearestBranch(
+  retailerName: string,
+  postcode: string,
+  customer?: { lat: number; lng: number },
+) {
+  const coords = customer ?? (await resolveCustomerCoords(postcode));
+  const branch = await queryNearestBranch(retailerName, coords.lat, coords.lng);
 
   if (!branch) {
     throw new Error(`Could not locate a ${retailerName} branch near this postcode.`);
