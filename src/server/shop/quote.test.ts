@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createQuoteToken, type QuoteSnapshot, verifyQuoteToken } from "./quote";
+import {
+  calculateServiceFeePence,
+  createQuoteToken,
+  type QuoteSnapshot,
+  verifyQuoteToken,
+} from "./quote";
 
 const baseQuote: QuoteSnapshot = {
   id: "quote_test",
@@ -17,7 +22,8 @@ const baseQuote: QuoteSnapshot = {
   ],
   productTotalPence: 22900,
   deliveryFeePence: 700,
-  totalPence: 23600,
+  serviceFeePence: 500,
+  totalPence: 24100,
   deliveryPromise: "Delivered in 2 hours",
   checkedAt: "2026-08-23T12:00:00.000Z",
   expiresAt: "2026-08-23T12:02:00.000Z",
@@ -49,5 +55,13 @@ describe("signed shop quotes", () => {
     const token = createQuoteToken(baseQuote);
     vi.setSystemTime(new Date("2026-08-23T12:03:00.000Z"));
     expect(verifyQuoteToken(token)).toBeNull();
+  });
+
+  it("uses the £5 minimum service fee for lower item values", () => {
+    expect(calculateServiceFeePence(22900)).toBe(500);
+  });
+
+  it("uses 2% of item value when it is greater than £5", () => {
+    expect(calculateServiceFeePence(60999)).toBe(1220);
   });
 });

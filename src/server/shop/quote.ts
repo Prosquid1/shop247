@@ -14,6 +14,8 @@ import { sourceTokenHash } from "./source-link";
 
 const QUOTE_TTL_MS = 2 * 60 * 1000;
 const DELIVERY_PROMISE = "Delivered in 2 hours" as const;
+const MIN_SERVICE_FEE_PENCE = 500;
+const SERVICE_FEE_RATE = 0.02;
 
 const quoteItemSchema = z.object({
   slug: z.string().min(1),
@@ -60,6 +62,7 @@ export type QuoteSnapshot = {
   }>;
   productTotalPence: number;
   deliveryFeePence: number;
+  serviceFeePence: number;
   totalPence: number;
   deliveryPromise: typeof DELIVERY_PROMISE;
   checkedAt: string;
@@ -122,11 +125,19 @@ const quoteSnapshotSchema: z.ZodType<QuoteSnapshot> = z.object({
   ),
   productTotalPence: z.number().int().nonnegative(),
   deliveryFeePence: z.number().int().nonnegative(),
+  serviceFeePence: z.number().int().nonnegative(),
   totalPence: z.number().int().nonnegative(),
   deliveryPromise: z.literal(DELIVERY_PROMISE),
   checkedAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
 });
+
+export function calculateServiceFeePence(itemValuePence: number) {
+  return Math.max(
+    MIN_SERVICE_FEE_PENCE,
+    Math.ceil(itemValuePence * SERVICE_FEE_RATE),
+  );
+}
 
 export async function createQuote(input: QuoteRequest) {
   const availabilityResults = await Promise.all(
@@ -164,6 +175,7 @@ export async function createQuote(input: QuoteRequest) {
     input.deliveryAddress,
     input.items.map((item) => item.quantity),
   );
+  const serviceFeePence = calculateServiceFeePence(productTotalPence);
   const checkedAt = new Date();
   const quote: QuoteSnapshot = {
     id: `quote_${checkedAt.getTime().toString(36)}_${crypto
@@ -173,7 +185,8 @@ export async function createQuote(input: QuoteRequest) {
     items,
     productTotalPence,
     deliveryFeePence,
-    totalPence: productTotalPence + deliveryFeePence,
+    serviceFeePence,
+    totalPence: productTotalPence + deliveryFeePence + serviceFeePence,
     deliveryPromise: DELIVERY_PROMISE,
     checkedAt: checkedAt.toISOString(),
     expiresAt: new Date(checkedAt.getTime() + QUOTE_TTL_MS).toISOString(),

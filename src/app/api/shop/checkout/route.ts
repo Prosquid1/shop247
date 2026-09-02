@@ -292,6 +292,17 @@ export async function POST(request: Request) {
           },
         },
       },
+      {
+        quantity: 1,
+        price_data: {
+          currency: "gbp",
+          unit_amount: quote.serviceFeePence,
+          product_data: {
+            name: "Send247 service fee",
+            description: "Sourcing and payment handling",
+          },
+        },
+      },
     ],
     metadata: {
       checkout_id: checkoutId,
@@ -301,6 +312,7 @@ export async function POST(request: Request) {
       customer_phone: parsed.data.customer.phone,
       product_total_pence: String(quote.productTotalPence),
       delivery_fee_pence: String(quote.deliveryFeePence),
+      service_fee_pence: String(quote.serviceFeePence),
       total_pence: String(quote.totalPence),
       ...consentMetadata,
       ...chunkMetadata("items_json", itemMetadata),
@@ -311,6 +323,7 @@ export async function POST(request: Request) {
         checkout_id: checkoutId,
         quote_id: quote.id,
         delivery_postcode: resolvedAddress.postcode,
+        service_fee_pence: String(quote.serviceFeePence),
         total_pence: String(quote.totalPence),
         ...consentMetadata,
       },

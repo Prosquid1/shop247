@@ -85,6 +85,7 @@ type Quote = {
   quoteToken: string;
   productTotalPence: number;
   deliveryFeePence: number;
+  serviceFeePence: number;
   totalPence: number;
   deliveryPromise: "Delivered in 2 hours";
   expiresAt: string;
@@ -1295,6 +1296,15 @@ export default function Storefront({ products }: { products: Product[] }) {
                         </div>
                         <div>
                           <span>
+                            <ShieldCheck size={16} />
+                            Service fee
+                          </span>
+                          <strong>
+                            {formatPounds(quote.serviceFeePence)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>
                             <Clock3 size={16} />
                             Promise
                           </span>
@@ -1384,7 +1394,7 @@ export default function Storefront({ products }: { products: Product[] }) {
                         </span>
                         <p>
                           The amount below covers the products in your basket
-                          and the Send247 delivery fee.
+                          plus delivery and the Send247 service fee.
                         </p>
                         <span>
                           <ShieldCheck size={18} />
